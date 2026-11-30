@@ -1253,7 +1253,7 @@ struct PartyOverlay: View {
                         Button { chatOpen.toggle() } label: { Image(systemName: "bubble.left.fill").font(.system(size: 15)).foregroundStyle(.white).frame(width: 38, height: 38).background(Color.black.opacity(0.55), in: Circle()) }
                         Button { settings = true } label: { Image(systemName: "gearshape.fill").font(.system(size: 15)).foregroundStyle(.white).frame(width: 38, height: 38).background(Color.black.opacity(0.55), in: Circle()) }
                     }
-                    .padding(.top, 12).padding(.horizontal, 16)
+                    .padding(.top, controls ? 66 : 12).padding(.horizontal, 16)   // under the player's own top row while it shows
                     .transition(.opacity)
                 }
                 Spacer()

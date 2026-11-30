@@ -587,3 +587,10 @@ body.in-setup #tabs, body.in-setup .pfp { display: none; }
 .tgmsg.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: linear-gradient(90deg, #ff4d2e, #ff9f1c); }
 .tgchat input { margin-top: 8px; width: 100%; height: 40px; border-radius: 12px; border: 0; background: rgba(255,255,255,.08); color: #fff; padding: 0 12px; font: 600 14px inherit; outline: none; }
 @media (max-width: 600px) { .tgbar .pill { display: none; } .tgreacts button { width: 28px; height: 28px; font-size: 15px; } .tgchat { width: 220px; } }
+/* Sideways phone player: the party bar sits under the player's own top row while it shows, and goes up when it hides. */
+.player.side .tgbar { top: 58px; right: calc(12px + var(--right)); transition: top .3s; }
+.player.side.idle .tgbar { top: 10px; }
+.player.side .tgbar .pill { max-width: 190px; }
+.player.side .tgreacts button { width: 30px; height: 30px; font-size: 16px; }
+@media (max-width: 600px) { .player.side .tgbar .pill { display: inline-flex; } }
+.player.side .tgchat { top: 104px; bottom: 70px; } .player.side .toast { top: 106px; }
