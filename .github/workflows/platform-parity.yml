@@ -40,6 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
+      - name: Create compile-time API key placeholders
+        run: |
+          printf 'enum Keys {\n    static let tmdb = ""\n    static let wyzie = ""\n}\n' > ios/Movio/Keys.swift
       - name: Generate project and compile simulator target
         run: |
           cd ios
