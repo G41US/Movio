@@ -46,9 +46,8 @@ jobs:
           rm -rf ipa-stage Movio.ipa
           mkdir -p ipa-stage/Payload
           ditto "$APP" ipa-stage/Payload/Movio.app
-          /usr/bin/zip -qry -X Movio.ipa ipa-stage/Payload
+          (cd ipa-stage && /usr/bin/zip -qry -X ../Movio.ipa Payload)
           unzip -tq Movio.ipa
-          unzip -Z1 Movio.ipa | grep -Fxq 'ipa-stage/Payload/Movio.app/Info.plist' && { echo "Unexpected IPA root"; exit 1; } || true
           unzip -Z1 Movio.ipa | grep -Fxq 'Payload/Movio.app/Info.plist'
           unzip -Z1 Movio.ipa | grep -Fxq "Payload/Movio.app/$EXECUTABLE"
           ls -lh Movio.ipa
