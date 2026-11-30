@@ -20,7 +20,7 @@ data class StreamSource(val name: String, val base: String, val web: Boolean = f
     }
 }
 
-/** Sources that tested working, clearest first (Movio player), then page-only ones (web player). */
+/** Sources that play in Movio's own player. */
 object Sources {
     val all = listOf(
         StreamSource("Nero", "https://vidfast.pro"),
@@ -36,14 +36,12 @@ object Sources {
         StreamSource("Pass", "https://vidcore.net"),
         StreamSource("Vidmux", "https://vidlux.site/embed"),
         StreamSource("Vix", "https://vixsrc.to"),
-        StreamSource("Vidsrc HD", "https://braflix.dev/embed", web = true),
-        StreamSource("Vidads", "https://vidstuck.cc/embed", web = true),
-        StreamSource("Braflix", "https://api.cineby.homes/embed", web = true),
-        StreamSource("Vidind", "https://player.vidify.top/embed", web = true),
-        StreamSource("Mistify", "https://vaplayer.ru/embed", web = true),
-        StreamSource("Diablo", "https://vsembed.ru/embed", web = true),
-        StreamSource("Vidsrc", "https://vidsrc2.ru/embed", web = true),
+        // Its page hands over a plain video file, so it plays in Movio's player too.
+        StreamSource("Vidsrc HD", "https://braflix.dev/embed"),
     )
+
+    /** Plays nearly everything (51 of 52 tested), the same way on every device: always tried first. */
+    const val DEFAULT = "Main"
 
     /** Tried in order when a source can't play a title (or plays the wrong one). */
     val fallbackOrder = all.indices.filter { !all[it].web && !all[it].direct }.take(8) + all.indices.filter { all[it].direct }

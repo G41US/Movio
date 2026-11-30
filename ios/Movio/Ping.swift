@@ -3,6 +3,7 @@ import Foundation
 /// Anonymous check-ins for the admin page: a random id for this iPhone and the app version,
 /// sent when Movio opens and every few minutes while something plays. No names, emails or accounts.
 enum Ping {
+    static var deviceId: String { id }
     private static var id: String {
         if let v = UserDefaults.standard.string(forKey: "device_id") { return v }
         let v = UUID().uuidString.lowercased()

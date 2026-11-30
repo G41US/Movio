@@ -87,10 +87,11 @@ final class Tg: ObservableObject {
 @MainActor
 final class PartyLink: ObservableObject {
     struct Member: Identifiable, Hashable { let id: String; let name: String; let waiting: Bool }
-    struct State { let playing: Bool; let pos: Double; let at: Double; let s: Int; let e: Int }
+    struct State { let playing: Bool; let pos: Double; let at: Double; let s: Int; let e: Int; var src = ""; var held = false }
 
     let code: String
     private let name: String
+    private let me: String
     var onMessage: ([String: Any]) -> Void = { _ in }
     @Published var members: [Member] = []
     @Published var you = ""
@@ -98,31 +99,50 @@ final class PartyLink: ObservableObject {
     var skew: Double = 0
     private var task: URLSessionWebSocketTask?
     private var closed = false
+    private var tries = 0
+    private var beat: Task<Void, Never>?
 
-    init(code: String, name: String) { self.code = code; self.name = name }
+    init(code: String, name: String, me: String) { self.code = code; self.name = name; self.me = me }
 
     var others: [Member] { members.filter { $0.id != you } }
     /// Where the party is now (seconds), from the last shared state.
     var expected: Double? { st.map { $0.pos + ($0.playing ? (Date().timeIntervalSince1970 * 1000 + skew - $0.at) / 1000 : 0) } }
 
+    /// You stay in the party until you press Leave: a dropped line quietly comes back as the same person.
     func open() {
-        guard !closed, let url = URL(string: Store.helper.replacingOccurrences(of: "https://", with: "wss://") + "/room/\(code)/ws?name=" + (name.isEmpty ? "Friend" : name).addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) else { return }
+        guard !closed, task == nil,
+              let url = URL(string: Store.helper.replacingOccurrences(of: "https://", with: "wss://") + "/room/\(code)/ws?id=" + me.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! + "&name=" + (name.isEmpty ? "Friend" : name).addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) else { return }
         let t = URLSession.shared.webSocketTask(with: url)
         task = t
         t.resume()
         receive(t)
+        if beat == nil {
+            // A heartbeat: keeps phone networks from dropping the line, and shows the room we're still here.
+            beat = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 12_000_000_000)
+                    guard let self, !self.closed else { return }
+                    if let t = self.task { t.send(.string("ping")) { _ in }; if self.st?.held == true { self.send(["t": "check"]) } } else { self.open() }
+                }
+            }
+        }
     }
+    /// Coming back to the app: reconnect straight away if the line went down meanwhile.
+    func wake() { if task == nil || task?.state != .running { task = nil; open() } }
     private func receive(_ t: URLSessionWebSocketTask) {
         t.receive { [weak self] result in
             Task { @MainActor in
-                guard let self, !self.closed else { return }
+                guard let self, !self.closed, self.task === t else { return }
                 switch result {
                 case .success(.string(let s)):
-                    if let d = s.data(using: .utf8), let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { self.handle(m) }
+                    self.tries = 0
+                    if s != "pong", let d = s.data(using: .utf8), let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { self.handle(m) }
                     self.receive(t)
                 case .success: self.receive(t)
                 case .failure:
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    self.task = nil
+                    let wait = min(pow(2, Double(self.tries)), 8); self.tries += 1
+                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                     self.open()
                 }
             }
@@ -134,7 +154,7 @@ final class PartyLink: ObservableObject {
         func state(_ o: Any?) -> State? {
             guard let o = o as? [String: Any] else { return nil }
             return State(playing: o["playing"] as? Bool ?? false, pos: (o["pos"] as? NSNumber)?.doubleValue ?? 0, at: (o["at"] as? NSNumber)?.doubleValue ?? 0,
-                         s: o["s"] as? Int ?? 1, e: o["e"] as? Int ?? 1)
+                         s: o["s"] as? Int ?? 1, e: o["e"] as? Int ?? 1, src: o["src"] as? String ?? "", held: o["held"] as? Bool ?? false)
         }
         switch m["t"] as? String {
         case "hello": you = m["you"] as? String ?? ""; setMembers(m["members"]); st = state(m["st"])
@@ -148,11 +168,16 @@ final class PartyLink: ObservableObject {
         guard let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return }
         task?.send(.string(s)) { _ in }
     }
-    func state(playing: Bool, pos: Double, s: Int, e: Int, why: String) { send(["t": "state", "playing": playing, "pos": pos, "s": s, "e": e, "why": why]) }
-    func waiting(_ on: Bool) { send(["t": "wait", "on": on]) }
+    func state(playing: Bool, pos: Double, s: Int, e: Int, why: String, src: String) { send(["t": "state", "playing": playing, "pos": pos, "s": s, "e": e, "why": why, "src": src]) }
+    func waiting(_ on: Bool, pos: Double) { send(["t": "wait", "on": on, "pos": pos]) }
     func react(_ e: String) { send(["t": "react", "e": e]) }
     func chat(_ m: String) { send(["t": "chat", "m": m]) }
-    func close() { closed = true; task?.cancel(with: .normalClosure, reason: nil) }
+    func close() {
+        send(["t": "bye"])
+        closed = true; beat?.cancel()
+        let t = task; task = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { t?.cancel(with: .normalClosure, reason: nil) }
+    }
 }
 
 private let kinds: [(String, String, String)] = [("partner", "❤️", "Partner"), ("friend", "🤝", "Friend"), ("family", "🏠", "Family")]
