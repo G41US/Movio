@@ -22,19 +22,36 @@ jobs:
           WYZIE_API_KEY: ${{ secrets.WYZIE_API_KEY }}
         run: |
           printf 'enum Keys {\n    static let tmdb = "%s"\n    static let wyzie = "%s"\n}\n' "$TMDB_API_KEY" "$WYZIE_API_KEY" > ios/Movio/Keys.swift
-      - name: Build
+      - name: Build unsigned app for Scarlet re-signing
+        shell: bash
         run: |
+          set -euo pipefail
           VER=$(cat ios/VERSION)
-          cd ios && xcodegen generate
+          cd ios
+          xcodegen generate
           xcodebuild -project Movio.xcodeproj -scheme Movio -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -derivedDataPath build \
-            MARKETING_VERSION=$VER CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            MARKETING_VERSION="$VER" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | xcbeautify --renderer github-actions
-      - name: Package
+      - name: Package and validate Scarlet IPA
+        shell: bash
         run: |
-          mkdir -p Payload && cp -R ios/build/Build/Products/Release-iphoneos/Movio.app Payload/
-          zip -qry Movio.ipa Payload
-          ls -la Movio.ipa
+          set -euo pipefail
+          APP="ios/build/Build/Products/Release-iphoneos/Movio.app"
+          test -d "$APP"
+          test -f "$APP/Info.plist"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          test -n "$EXECUTABLE"
+          test -f "$APP/$EXECUTABLE"
+          rm -rf ipa-stage Movio.ipa
+          mkdir -p ipa-stage/Payload
+          ditto "$APP" ipa-stage/Payload/Movio.app
+          /usr/bin/zip -qry -X Movio.ipa ipa-stage/Payload
+          unzip -tq Movio.ipa
+          unzip -Z1 Movio.ipa | grep -Fxq 'ipa-stage/Payload/Movio.app/Info.plist' && { echo "Unexpected IPA root"; exit 1; } || true
+          unzip -Z1 Movio.ipa | grep -Fxq 'Payload/Movio.app/Info.plist'
+          unzip -Z1 Movio.ipa | grep -Fxq "Payload/Movio.app/$EXECUTABLE"
+          ls -lh Movio.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: Movio-ipa
