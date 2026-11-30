@@ -61,8 +61,8 @@ enum Sources {
         StreamSource(name: "Vidsrc HD", base: "https://braflix.dev/embed"),
     ]
 
-    /// Plays nearly everything (51 of 52 tested), the same way on every device: always tried first.
-    static let defaultName = "Main"
+    /// Tried first: Club has proper HD copies when it has a title; Main (next) has nearly everything else.
+    static let defaultName = "Club"
 
     /// Tried in order when a source can't play a title.
     static let fallback: [Int] = Array(all.indices.filter { !all[$0].web }.prefix(9))
@@ -76,10 +76,10 @@ enum Sources {
         UserDefaults.standard.set(old.map { ($0 * 2 + seconds) / 3 } ?? seconds, forKey: k)
     }
 
-    /// Main → Club → Nero → Peach → Flixify, then the rest by speed.
+    /// Club → Main → Nero → Peach → Flixify, then the rest by speed.
     static func order(_ kind: Kind) -> [Int] {
         var fixed: [Int] = []
-        for n in [defaultName, "Club", "Nero", "Peach", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
+        for n in ["Club", "Main", "Nero", "Peach", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
         return fixed + fastest.filter { !fixed.contains($0) }
     }
 

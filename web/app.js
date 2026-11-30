@@ -89,7 +89,7 @@ async function dlRun(id) {
   const text = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
   // The first source whose stream actually opens (some answer but then refuse the stream itself).
   let o = null, mediaUrl, m;
-  for (const name of ["Main", "Club", "Mist", "Peach"]) {
+  for (const name of ["Club", "Main", "Mist", "Peach"]) {
     const x = await lookup(`${HELPER}/${name.toLowerCase()}/${path}`);
     if (!x?.ok || !x.url) continue;
     try {
@@ -419,7 +419,7 @@ function srcResult(name, ok) {
 function rankSources(order, t) {
   const score = (n) => { const s = srcStats[n]; return s ? (s.ok + 1) / (s.ok + s.bad + 2) : 0.5; };
   const ranked = [...order].sort((a, b) => score(b) - score(a) || order.indexOf(a) - order.indexOf(b));
-  return ["Main", ...ranked.filter((n) => n !== "Main")];   // the same first source on every device
+  return ["Club", "Main", ...ranked.filter((n) => n !== "Main" && n !== "Club")];   // the same order on every device
 }
 const continueWatching = () => Object.values(recent).sort((a, b) => b.at - a.at);
 
@@ -1034,7 +1034,7 @@ new MutationObserver(() => {
 
 // ---------- Player ----------
 /** Only sources that play in Movio's own player (no ads). Main has films only. */
-const OWN = ["Main", "Club", "Mist", "Peach"];   // Main plays nearly everything: it always goes first
+const OWN = ["Club", "Main", "Mist", "Peach"];   // Club when it has the title (proper HD copies), else Main (has nearly everything)
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;

@@ -161,7 +161,7 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
                     LaunchedEffect(store.continueWatching.first().title.key) {
                         val p = store.continueWatching.first()
                         kotlinx.coroutines.delay(1500)
-                        Source.warmUp(Sources.DEFAULT, p.title.kind, p.title.id, if (p.title.kind == Kind.TV) p.season else 1, if (p.title.kind == Kind.TV) p.episode else 1)
+                        Source.warmUp(Sources.DEFAULT, p.title.kind, p.title.id, if (p.title.kind == Kind.TV) p.season else 1, if (p.title.kind == Kind.TV) p.episode else 1); Source.warmUp("Main", p.title.kind, p.title.id, if (p.title.kind == Kind.TV) p.season else 1, if (p.title.kind == Kind.TV) p.episode else 1)
                     }
                     SectionTitle("Continue watching")
                     LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd, top = if (LocalTv.current) 12.dp else 0.dp, bottom = if (LocalTv.current) 8.dp else 0.dp),
@@ -456,8 +456,9 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
     // Find the stream while you read the page, so Play starts straight away.
     LaunchedEffect(title.key) {
         kotlinx.coroutines.delay(400)
-        if (title.kind == Kind.TV) Source.warmUp(Sources.DEFAULT, Kind.TV, title.id, last?.season ?: 1, last?.episode ?: 1)
-        else Source.warmUp(Sources.DEFAULT, Kind.MOVIE, title.id, 1, 1)
+        val ws = if (title.kind == Kind.TV) last?.season ?: 1 else 1
+        val we = if (title.kind == Kind.TV) last?.episode ?: 1 else 1
+        for (n in listOf("Club", "Main")) Source.warmUp(n, title.kind, title.id, ws, we)
     }
     LaunchedEffect(title.key) { Prefetch.title(title, last?.season ?: 1, last?.episode ?: 1) }
     var season by remember(title.key) { mutableIntStateOf(last?.season ?: 1) }

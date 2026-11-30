@@ -40,8 +40,8 @@ object Sources {
         StreamSource("Vidsrc HD", "https://braflix.dev/embed"),
     )
 
-    /** Plays nearly everything (51 of 52 tested), the same way on every device: always tried first. */
-    const val DEFAULT = "Main"
+    /** Tried first: Club has proper HD copies when it has a title; Main (next) has nearly everything else. */
+    const val DEFAULT = "Club"
 
     /** Tried in order when a source can't play a title (or plays the wrong one). */
     val fallbackOrder = all.indices.filter { !all[it].web && !all[it].direct }.take(8) + all.indices.filter { all[it].direct }

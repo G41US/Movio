@@ -332,7 +332,7 @@ class PlayerActivity : ComponentActivity() {
         if (intent.getBooleanExtra("demo", false)) { demo = true; phase = Phase.NATIVE; playerView.visibility = View.VISIBLE } else
         if (off != null) playOffline(off) else {
             val t = title
-            // Everything starts on Main (it plays nearly everything, the same on every device), then Club, Azute, Nero, Flixify.
+            // Everything starts on Club (HD when it has the title), then Main (nearly everything), Azute, Nero, Flixify.
             start(Sources.index(Sources.DEFAULT), automatic = true)
         }
         lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); kotlinx.coroutines.delay(2000) } }
@@ -713,9 +713,9 @@ class PlayerActivity : ComponentActivity() {
 
     private fun fastest(): List<Int> = Sources.fallbackOrder.sortedBy { prefs.getLong("speed:${Sources.all[it].name}", 12_000L) }
 
-    /** Main → Club → Azute → Nero → Flixify, then the rest by speed. */
+    /** Club → Main → Azute → Nero → Flixify, then the rest by speed. */
     private fun order(): List<Int> {
-        val fixed = listOf(Sources.DEFAULT, "Club", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
+        val fixed = listOf("Club", "Main", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
 
@@ -884,8 +884,10 @@ class PlayerActivity : ComponentActivity() {
         Prefetch.title(t, s, e)
         // Like Netflix: the next episode's stream is found now, so it starts the moment this one ends.
         lifecycleScope.launch {
-            val p = Source.viaHelper(Sources.DEFAULT, kind, id, s, e) ?: return@launch
-            preloaded = Triple("${Sources.DEFAULT}:$s:$e", p, SystemClock.uptimeMillis())
+            val n = party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT
+            val (name, p) = Source.viaHelper(n, kind, id, s, e)?.let { n to it }
+                ?: Source.viaHelper("Main", kind, id, s, e)?.let { "Main" to it } ?: return@launch
+            preloaded = Triple("$name:$s:$e", p, SystemClock.uptimeMillis())
         }
     }
     /** The next episode's stream, found ahead of time: "source:season:episode", the stream, when it was found. */

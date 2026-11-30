@@ -169,7 +169,7 @@ object Downloads {
         if (!queued.add(id)) { done(null); return }
         bg.launch {
             try {
-                val p = listOf("Main", "Club", "Mist", "Peach").firstNotNullOfOrNull { Source.viaHelper(it, t.kind, t.id, season, episode) }
+                val p = listOf("Club", "Main", "Mist", "Peach").firstNotNullOfOrNull { Source.viaHelper(it, t.kind, t.id, season, episode) }
                 if (p == null) { post(app) { done("Couldn't find this one to download. Try again later.") }; return@launch }
                 val subs = p.subtitles + runCatching { Subtitles.find(t.kind, t.id, season, episode) }.getOrDefault(emptyList())
                 val sub = subs.firstOrNull { it.lang == I18n.subLang } ?: subs.firstOrNull { it.lang == "en" }

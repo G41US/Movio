@@ -115,7 +115,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             }
         })
 
-        // Everything starts on Main (it plays nearly everything, the same on every device).
+        // Everything starts on Club (HD when it has the title), then Main (nearly everything).
         let first = Sources.defaultName
         Task {
             runtime = await TMDB.runtime(title.kind, title.id, season, episode)
