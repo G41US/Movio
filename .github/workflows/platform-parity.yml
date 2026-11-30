@@ -1,0 +1,68 @@
+name: Platform parity checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android / Android TV compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: true
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+      - run: gradle --no-daemon assembleDebug
+
+  ios:
+    name: iPhone compile
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Generate project and compile simulator target
+        run: |
+          cd ios
+          xcodegen generate
+          xcodebuild -project Movio.xcodeproj -scheme Movio -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
+
+  web:
+    name: Web app and helper syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate browser and worker JavaScript
+        run: |
+          node --check web/app.js
+          node --check web/together.js
+          node --check web/i18n.js
+          node --check worker/worker.js
+      - name: Validate web JSON
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('web/i18n.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('web/manifest.webmanifest','utf8'))"
