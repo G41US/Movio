@@ -199,6 +199,7 @@ class PlayerActivity : ComponentActivity() {
     @Volatile private var pageHost = ""
 
     private val source get() = Sources.all[sourceIndex]
+    private val firstSource get() = Sources.first(kind, title?.year)
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -332,8 +333,8 @@ class PlayerActivity : ComponentActivity() {
         if (intent.getBooleanExtra("demo", false)) { demo = true; phase = Phase.NATIVE; playerView.visibility = View.VISIBLE } else
         if (off != null) playOffline(off) else {
             val t = title
-            // Everything starts on Club (HD when it has the title), then Main (nearly everything), Azute, Nero, Flixify.
-            start(Sources.index(Sources.DEFAULT), automatic = true)
+            // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
+            start(Sources.index(firstSource), automatic = true)
         }
         lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); kotlinx.coroutines.delay(2000) } }
 
@@ -449,7 +450,7 @@ class PlayerActivity : ComponentActivity() {
             // Remote: start on the source that's playing now.
             LaunchedEffect(Unit) { if (tvDevice) { kotlinx.coroutines.delay(250); runCatching { pick.requestFocus() } } }
             LazyColumn(state = list) {
-                itemsIndexed(Sources.all) { i, s ->
+                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex) {
                     val selected = i == sourceIndex
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 3.dp)
@@ -471,7 +472,7 @@ class PlayerActivity : ComponentActivity() {
                         }
                         if (selected) Icon(painterResource(R.drawable.ic_check), null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
-                }
+                } }
             }
         }
     }
@@ -528,7 +529,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         fromCache = false
-        // Club, Peach, Mist and Main: Movio's helper hands over the stream itself, so it plays in Movio's
+        // Club, Mist and Main: Movio's helper hands over the stream itself, so it plays in Movio's
         // own player (never the source's web page with its ads). If it doesn't have the title, try the next source.
         if (source.name in Source.HELPED) {
             pageHost = ""
@@ -590,7 +591,7 @@ class PlayerActivity : ComponentActivity() {
             Toast.makeText(this, tf("{1} doesn't have this one. Trying another source…", source.name), Toast.LENGTH_SHORT).show()
             auto = true; autoTried = 0
         }
-        if (auto && autoTried < 5) {
+        if (auto && autoTried < 7) {
             autoTried++
             val next = order().firstOrNull { it !in failedSources }
             if (next != null) { start(next, automatic = true); return }
@@ -713,9 +714,9 @@ class PlayerActivity : ComponentActivity() {
 
     private fun fastest(): List<Int> = Sources.fallbackOrder.sortedBy { prefs.getLong("speed:${Sources.all[it].name}", 12_000L) }
 
-    /** Club → Main → Azute → Nero → Flixify, then the rest by speed. */
+    /** Club and Main (in the order that suits this title), then the backups. */
     private fun order(): List<Int> {
-        val fixed = listOf("Club", "Main", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
+        val fixed = listOf(firstSource, Sources.second(kind, title?.year), "Mist", "Azute", "Nero", "Flixify", "Vidsrc HD").map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
 
@@ -884,9 +885,9 @@ class PlayerActivity : ComponentActivity() {
         Prefetch.title(t, s, e)
         // Like Netflix: the next episode's stream is found now, so it starts the moment this one ends.
         lifecycleScope.launch {
-            val n = party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT
+            val n = party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource
             val (name, p) = Source.viaHelper(n, kind, id, s, e)?.let { n to it }
-                ?: Source.viaHelper("Main", kind, id, s, e)?.let { "Main" to it } ?: return@launch
+                ?: Source.viaHelper(Sources.second(kind, title?.year), kind, id, s, e)?.let { Sources.second(kind, title?.year) to it } ?: return@launch
             preloaded = Triple("$name:$s:$e", p, SystemClock.uptimeMillis())
         }
     }
@@ -904,7 +905,7 @@ class PlayerActivity : ComponentActivity() {
         failedSources.clear()
         autoTried = 0
         partyEpisode()
-        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT), automatic = true, save = false)
+        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource), automatic = true, save = false)
     }
 
     private var smartPending: (() -> Unit)? = null
@@ -942,7 +943,7 @@ class PlayerActivity : ComponentActivity() {
         runSmart()
         failedSources.clear(); autoTried = 0
         partyEpisode()
-        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT), automatic = true, save = false)
+        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource), automatic = true, save = false)
     }
 
     /** Plays a finished download straight from the phone. */
@@ -1284,7 +1285,7 @@ class PlayerActivity : ComponentActivity() {
         updateLabel()
         title?.let { store.watched(it, season, episode) }
         failedSources.clear(); autoTried = 0; partySynced = false
-        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT), automatic = true, save = false)
+        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource), automatic = true, save = false)
     }
 
     private fun applyLowData() {

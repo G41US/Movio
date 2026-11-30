@@ -161,7 +161,7 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
                     LaunchedEffect(store.continueWatching.first().title.key) {
                         val p = store.continueWatching.first()
                         kotlinx.coroutines.delay(1500)
-                        Source.warmUp(Sources.DEFAULT, p.title.kind, p.title.id, if (p.title.kind == Kind.TV) p.season else 1, if (p.title.kind == Kind.TV) p.episode else 1); Source.warmUp("Main", p.title.kind, p.title.id, if (p.title.kind == Kind.TV) p.season else 1, if (p.title.kind == Kind.TV) p.episode else 1)
+                        Source.warmUp(Sources.first(p.title.kind, p.title.year), p.title.kind, p.title.id, if (p.title.kind == Kind.TV) p.season else 1, if (p.title.kind == Kind.TV) p.episode else 1); Source.warmUp(Sources.second(p.title.kind, p.title.year), p.title.kind, p.title.id, if (p.title.kind == Kind.TV) p.season else 1, if (p.title.kind == Kind.TV) p.episode else 1)
                     }
                     SectionTitle("Continue watching")
                     LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd, top = if (LocalTv.current) 12.dp else 0.dp, bottom = if (LocalTv.current) 8.dp else 0.dp),

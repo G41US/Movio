@@ -116,7 +116,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         })
 
         // Everything starts on Club (HD when it has the title), then Main (nearly everything).
-        let first = Sources.defaultName
+        let first = Sources.first(req.title.kind, req.title.year)
         Task {
             runtime = await TMDB.runtime(title.kind, title.id, season, episode)
             if title.kind == .tv { episodes = (try? await TMDB.episodes(title.id, season)) ?? [] }
@@ -340,7 +340,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             status = I18n.f("{1} doesn't have this one. Trying another source…", source.name)
             auto = true; autoTried = 0
         }
-        if auto && autoTried < 6, let next = Sources.order(title.kind).first(where: { !failedSources.contains($0) }) {
+        if auto && autoTried < 7, let next = Sources.order(title.kind, title.year).first(where: { !failedSources.contains($0) }) {
             autoTried += 1
             start(next, automatic: true)
             return
@@ -1086,8 +1086,8 @@ struct PlayerScreen: View {
                         switch p {
                         case .subtitles: subtitleRows
                         case .sources:
-                            ForEach(Array(Sources.all.enumerated()), id: \.offset) { i, src in
-                                row(src.name + (src.web ? " (web)" : ""), on: i == m.sourceIndex) { m.pick(i); panel = nil }
+                            ForEach(Array(Sources.all.enumerated()).filter { !$0.element.hidden || $0.offset == m.sourceIndex }, id: \.offset) { i, src in
+                                row(src.name, on: i == m.sourceIndex) { m.pick(i); panel = nil }
                             }
                         case .episodes:
                             ForEach(m.episodes) { e in

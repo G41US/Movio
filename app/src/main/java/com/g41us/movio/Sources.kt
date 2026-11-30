@@ -5,7 +5,7 @@ package com.g41us.movio
  * (shown straight away); the rest hand their stream to Movio's player. An empty [base] is
  * Movio's direct source.
  */
-data class StreamSource(val name: String, val base: String, val web: Boolean = false) {
+data class StreamSource(val name: String, val base: String, val web: Boolean = false, val hidden: Boolean = false) {
     val direct get() = base.isEmpty()
 
     fun url(kind: Kind, id: Int, s: Int, e: Int): String = if (kind == Kind.MOVIE) "$base/movie/$id" + query(movie = true) else when (name) {
@@ -23,25 +23,26 @@ data class StreamSource(val name: String, val base: String, val web: Boolean = f
 /** Sources that play in Movio's own player. */
 object Sources {
     val all = listOf(
-        StreamSource("Nero", "https://vidfast.pro"),
-        StreamSource("Flixify", "https://vidflix.club"),
+        // The two you see: Club (proper HD copies of new films) and Main (nearly everything, in HD).
         StreamSource("Club", "https://moviesapi.to"),
-        StreamSource("Azute", "https://vidrock.to"),
-        StreamSource("Cine", "https://cinesrc.st/embed"),
         StreamSource("Main", "https://player.vidzee.wtf/embed"),
-        StreamSource("Vid", "https://embed.wplay.me/embed"),
-        StreamSource("Peach", "https://peachify.net/embed"),
-        StreamSource("Mist", "https://play.xpass.top/e"),
-        StreamSource("Nest", "https://vidnest.fun"),
-        StreamSource("Pass", "https://vidcore.net"),
-        StreamSource("Vidmux", "https://vidlux.site/embed"),
-        StreamSource("Vix", "https://vixsrc.to"),
-        // Its page hands over a plain video file, so it plays in Movio's player too.
-        StreamSource("Vidsrc HD", "https://braflix.dev/embed"),
+        // Backups, used by themselves only when both of those can't play a title.
+        StreamSource("Mist", "https://play.xpass.top/e", hidden = true),
+        StreamSource("Nero", "https://vidfast.pro", hidden = true),
+        StreamSource("Azute", "https://vidrock.to", hidden = true),
+        StreamSource("Flixify", "https://vidflix.club", hidden = true),
+        StreamSource("Vidsrc HD", "https://braflix.dev/embed", hidden = true),
     )
 
-    /** Tried first: Club has proper HD copies when it has a title; Main (next) has nearly everything else. */
-    const val DEFAULT = "Club"
+    /**
+     * Which of the two goes first. Films from this year or last: Club (Main often has a cinema camera copy of
+     * those, Club waits for a proper HD one). Everything older: Main, which has nearly all of it in HD.
+     */
+    fun first(kind: Kind, year: String?): String {
+        val y = year?.take(4)?.toIntOrNull() ?: return "Main"
+        return if (kind == Kind.MOVIE && y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) "Club" else "Main"
+    }
+    fun second(kind: Kind, year: String?) = if (first(kind, year) == "Club") "Main" else "Club"
 
     /** Tried in order when a source can't play a title (or plays the wrong one). */
     val fallbackOrder = all.indices.filter { !all[it].web && !all[it].direct }.take(8) + all.indices.filter { all[it].direct }

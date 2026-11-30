@@ -6,6 +6,7 @@ struct StreamSource: Hashable {
     let name: String
     let base: String
     var web = false
+    var hidden = false
 
     func url(_ kind: Kind, _ id: Int, _ s: Int, _ e: Int) -> URL {
         if kind == .movie { return URL(string: "\(base)/movie/\(id)" + query(movie: true))! }
@@ -24,7 +25,7 @@ struct StreamSource: Hashable {
 
 enum Sources {
     /// Sources Movio's helper can hand over as a clean stream (no web page, no ads), like the web app.
-    static let helped: Set<String> = ["Club", "Peach", "Mist", "Main"]
+    static let helped: Set<String> = ["Club", "Mist", "Main"]
 
     /// The helper's stream for a source, with any subtitles it brings; nil if it doesn't have the title.
     static func viaHelper(_ name: String, _ kind: Kind, _ id: Int, _ s: Int, _ e: Int) async -> (URL, [SubTrack])? {
@@ -44,25 +45,24 @@ enum Sources {
     }
 
     static let all: [StreamSource] = [
-        StreamSource(name: "Nero", base: "https://vidfast.pro"),
-        StreamSource(name: "Flixify", base: "https://vidflix.club"),
+        // The two you see: Club (proper HD copies of new films) and Main (nearly everything, in HD).
         StreamSource(name: "Club", base: "https://moviesapi.to"),
-        StreamSource(name: "Azute", base: "https://vidrock.to"),
-        StreamSource(name: "Cine", base: "https://cinesrc.st/embed"),
         StreamSource(name: "Main", base: "https://player.vidzee.wtf/embed"),
-        StreamSource(name: "Vid", base: "https://embed.wplay.me/embed"),
-        StreamSource(name: "Peach", base: "https://peachify.net/embed"),
-        StreamSource(name: "Mist", base: "https://play.xpass.top/e"),
-        StreamSource(name: "Nest", base: "https://vidnest.fun"),
-        StreamSource(name: "Pass", base: "https://vidcore.net"),
-        StreamSource(name: "Vidmux", base: "https://vidlux.site/embed"),
-        StreamSource(name: "Vix", base: "https://vixsrc.to"),
-        // Its page hands over a plain video file, so it plays in Movio's player too.
-        StreamSource(name: "Vidsrc HD", base: "https://braflix.dev/embed"),
+        // Backups, used by themselves only when both of those can't play a title.
+        StreamSource(name: "Mist", base: "https://play.xpass.top/e", hidden: true),
+        StreamSource(name: "Nero", base: "https://vidfast.pro", hidden: true),
+        StreamSource(name: "Azute", base: "https://vidrock.to", hidden: true),
+        StreamSource(name: "Flixify", base: "https://vidflix.club", hidden: true),
+        StreamSource(name: "Vidsrc HD", base: "https://braflix.dev/embed", hidden: true),
     ]
 
-    /// Tried first: Club has proper HD copies when it has a title; Main (next) has nearly everything else.
-    static let defaultName = "Club"
+    /// Which of the two goes first. Films from this year or last: Club (Main often has a cinema camera copy of
+    /// those, Club waits for a proper HD one). Everything older: Main, which has nearly all of it in HD.
+    static func first(_ kind: Kind, _ year: String?) -> String {
+        guard let y = year.flatMap({ Int($0.prefix(4)) }) else { return "Main" }
+        return kind == .movie && y >= Calendar.current.component(.year, from: Date()) - 1 ? "Club" : "Main"
+    }
+    static func second(_ kind: Kind, _ year: String?) -> String { first(kind, year) == "Club" ? "Main" : "Club" }
 
     /// Tried in order when a source can't play a title.
     static let fallback: [Int] = Array(all.indices.filter { !all[$0].web }.prefix(9))
@@ -76,10 +76,10 @@ enum Sources {
         UserDefaults.standard.set(old.map { ($0 * 2 + seconds) / 3 } ?? seconds, forKey: k)
     }
 
-    /// Club → Main → Nero → Peach → Flixify, then the rest by speed.
-    static func order(_ kind: Kind) -> [Int] {
+    /// Club and Main (in the order that suits this title), then the backups.
+    static func order(_ kind: Kind, _ year: String? = nil) -> [Int] {
         var fixed: [Int] = []
-        for n in ["Club", "Main", "Nero", "Peach", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
+        for n in [first(kind, year), second(kind, year), "Mist", "Azute", "Nero", "Flixify", "Vidsrc HD"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
         return fixed + fastest.filter { !fixed.contains($0) }
     }
 

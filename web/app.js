@@ -89,7 +89,7 @@ async function dlRun(id) {
   const text = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
   // The first source whose stream actually opens (some answer but then refuse the stream itself).
   let o = null, mediaUrl, m;
-  for (const name of ["Club", "Main", "Mist", "Peach"]) {
+  for (const name of [firstSrc(t), firstSrc(t) === "Club" ? "Main" : "Club", "Mist"]) {
     const x = await lookup(`${HELPER}/${name.toLowerCase()}/${path}`);
     if (!x?.ok || !x.url) continue;
     try {
@@ -419,7 +419,8 @@ function srcResult(name, ok) {
 function rankSources(order, t) {
   const score = (n) => { const s = srcStats[n]; return s ? (s.ok + 1) / (s.ok + s.bad + 2) : 0.5; };
   const ranked = [...order].sort((a, b) => score(b) - score(a) || order.indexOf(a) - order.indexOf(b));
-  return ["Club", "Main", ...ranked.filter((n) => n !== "Main" && n !== "Club")];   // the same order on every device
+  const a = firstSrc(t), b = a === "Club" ? "Main" : "Club";
+  return [a, b, ...ranked.filter((n) => n !== a && n !== b)];   // the same order on every device
 }
 const continueWatching = () => Object.values(recent).sort((a, b) => b.at - a.at);
 
@@ -1034,7 +1035,11 @@ new MutationObserver(() => {
 
 // ---------- Player ----------
 /** Only sources that play in Movio's own player (no ads). Main has films only. */
-const OWN = ["Club", "Main", "Mist", "Peach"];   // Club when it has the title (proper HD copies), else Main (has nearly everything)
+const OWN = ["Club", "Main", "Mist"];   // the two you see, then Mist as a quiet backup
+// New films (this year or last) start on Club: Main often has a cinema camera copy of those, Club waits for an HD one.
+// Everything older starts on Main, which has nearly all of it in HD.
+const firstSrc = (t) => (t.kind === "movie" && +String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1 ? "Club" : "Main");
+const shown = (n) => n !== "Mist";
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
@@ -1149,7 +1154,7 @@ function slowPanel() {
   st.innerHTML = `<div class="finding slow"><img src="${img(me.t.backdrop, "w1280")}" alt="">
     <b style="font-size:20px">${I.t("This is taking longer than usual")}</b>
     <span class="soft" style="font-size:13px;font-weight:600;max-width:340px">${I.t("Pick a source to try it now.")}</span>
-    <div class="srcs">${me.order.map((n, i) => `<button class="srcb ${me.source === n ? "on" : ""}" data-n="${n}"><b>${I.f("Source {1}", i + 1)} · ${esc(n)}</b><small>${I.t(state(n))}</small></button>`).join("")}</div>
+    <div class="srcs">${me.order.filter(shown).map((n, i) => `<button class="srcb ${me.source === n ? "on" : ""}" data-n="${n}"><b>${I.f("Source {1}", i + 1)} · ${esc(n)}</b><small>${I.t(state(n))}</small></button>`).join("")}</div>
     <button class="btn glass" id="sagain">${I.t("Try again")}</button></div>`;
   st.querySelectorAll(".srcb").forEach((b) => (b.onclick = () => { me.tried = new Set(); start(b.dataset.n, false); }));
   st.querySelector("#sagain").onclick = () => { closePlayer(); route(); };
@@ -1481,7 +1486,7 @@ function footer() {
     ${tv && P.episodes?.length ? `<button class="chip" id="feps">Episodes</button>` : ""}
     ${tv ? `<button class="chip" id="fnext">Next ›</button>` : ""}
     <button class="chip on" id="fskip" style="display:none"></button>`;
-  f.querySelector("#fsrc").onclick = () => sheet("Sources", P.order.map((n) => ({ label: n, on: n === P.source, fn: () => {
+  f.querySelector("#fsrc").onclick = () => sheet("Sources", P.order.filter((n) => shown(n) || n === P.source).map((n) => ({ label: n, on: n === P.source, fn: () => {
     localStorage.setItem(`src:${key(P.t)}`, n); P.tried = new Set(); start(n, false);
   } })));
   f.querySelector("#ffull").onclick = fullScreen;
