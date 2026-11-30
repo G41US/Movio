@@ -149,15 +149,15 @@ class PartyLink(val code: String, private val name: String, private val me: Stri
                     onMessage(m)
                 }
             }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dropped(webSocket)
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket)
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { dropped(webSocket) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { dropped(webSocket) }
         })
     }
-    private fun dropped(w: WebSocket) = main.post {
+    private fun dropped(w: WebSocket) { main.post {
         if (ws !== w) return@post   // an old line closing: nothing to do
         ws = null; up = false
         if (!closed) main.postDelayed({ open() }, minOf(1000L shl minOf(tries++, 3), 8000L))
-    }
+    } }
     /** Coming back to the app: reconnect straight away if the line went down meanwhile. */
     fun wake() { if (!up && ws == null) open() }
     private fun setMembers(a: JSONArray?) {
