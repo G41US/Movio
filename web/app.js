@@ -89,7 +89,7 @@ async function dlRun(id) {
   const text = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
   // The first source whose stream actually opens (some answer but then refuse the stream itself).
   let o = null, mediaUrl, m;
-  for (const name of ["Club", "Peach", "Mist", "Main"]) {
+  for (const name of ["Main", "Club", "Mist", "Peach"]) {
     const x = await lookup(`${HELPER}/${name.toLowerCase()}/${path}`);
     if (!x?.ok || !x.url) continue;
     try {
@@ -419,8 +419,7 @@ function srcResult(name, ok) {
 function rankSources(order, t) {
   const score = (n) => { const s = srcStats[n]; return s ? (s.ok + 1) / (s.ok + s.bad + 2) : 0.5; };
   const ranked = [...order].sort((a, b) => score(b) - score(a) || order.indexOf(a) - order.indexOf(b));
-  const last = localStorage.getItem(`ok:${key(t)}`);
-  return last && ranked.includes(last) ? [last, ...ranked.filter((n) => n !== last)] : ranked;
+  return ["Main", ...ranked.filter((n) => n !== "Main")];   // the same first source on every device
 }
 const continueWatching = () => Object.values(recent).sort((a, b) => b.at - a.at);
 
@@ -632,7 +631,7 @@ function livePlay(list, i) {
     };
     const direct = x.u.startsWith("https") && !x.r && !x.a;
     const attempt = async (src, then) => {
-      const native = v.canPlayType("application/vnd.apple.mpegurl");
+      const native = v.canPlayType("application/vnd.apple.mpegurl") && !(window.MediaSource || window.ManagedMediaSource);
       if (!native) await loadHls().catch(() => {});
       if (!native && window.Hls?.isSupported()) {
         const h = new Hls({ liveSyncDurationCount: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1 });
@@ -1035,8 +1034,8 @@ new MutationObserver(() => {
 
 // ---------- Player ----------
 /** Only sources that play in Movio's own player (no ads). Main has films only. */
-const OWN = ["Club", "Peach", "Mist", "Main"];
-const sourceOrder = (kind) => OWN.filter((n) => kind !== "tv" || n !== "Main");
+const OWN = ["Main", "Club", "Mist", "Peach"];   // Main plays nearly everything: it always goes first
+const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
 let hlsLib = null;
@@ -1168,6 +1167,7 @@ async function start(name, auto = true) {
   if (!me) return;
   savePlayer();
   me.source = name; me.auto = auto; me.tried.add(name); me.video = null;
+  if (PARTY && !auto) TG.source(name);   // picking a source by hand in a party moves everyone to it
   footer();
   if (!canHls()) return next();
   return viaHelper(name.toLowerCase());
@@ -1225,7 +1225,9 @@ function play(url) {
   const savedVol = parseFloat(localStorage.getItem("vol"));
   if (savedVol > 0 && savedVol <= 1) v.volume = savedVol;
   // Downloads are served by Movio's offline helper (sw.js), which only hls.js goes through.
-  if (nativeHls() && !(url.includes("/dl/") && window.MediaSource)) v.src = url;
+  // hls.js wherever the browser allows it (newer Chrome plays HLS itself, but its own player gets some streams blocked);
+  // the browser's player only where hls.js can't run (older iPhones).
+  if (nativeHls() && !(window.MediaSource || window.ManagedMediaSource)) v.src = url;
   else loadHls().then((Hls) => {
     if (me !== P || me.video !== v) return;
     const h = new Hls({ maxBufferLength: 60 });

@@ -332,11 +332,8 @@ class PlayerActivity : ComponentActivity() {
         if (intent.getBooleanExtra("demo", false)) { demo = true; phase = Phase.NATIVE; playerView.visibility = View.VISIBLE } else
         if (off != null) playOffline(off) else {
             val t = title
-            // Shows always start on Club (its subtitles line up best), then Azute, Nero, Flixify — even if another
-            // source was used last time. Films: your pick for the title, your default, else the fastest.
-            val first = if (kind == Kind.TV) "Club"
-                else t?.let { store.sourceFor(it) } ?: prefs.getString("source2", null) ?: order().firstOrNull()?.let { Sources.all[it].name }
-            start(Sources.index(first), automatic = true)
+            // Everything starts on Main (it plays nearly everything, the same on every device), then Club, Azute, Nero, Flixify.
+            start(Sources.index(Sources.DEFAULT), automatic = true)
         }
         lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); kotlinx.coroutines.delay(2000) } }
 
@@ -360,7 +357,7 @@ class PlayerActivity : ComponentActivity() {
             when (phase) {
                 Phase.NATIVE -> {
                     @Suppress("UNUSED_VARIABLE") val rev = partyRev
-                    val blocking = party?.let { p -> (partyHost && !partyStarted) || (partyWait && p.others.any { it.waiting } && p.st?.playing == true) } == true
+                    val blocking = party?.let { p -> (partyHost && !partyStarted) || (p.others.any { it.waiting } && (p.st?.playing == true || p.st?.held == true)) } == true
                     if (!blocking) PlayerControls(exo, host, controlsVisible) { controlsVisible = it; placeSubtitles() }
                     party?.let { PartyLayer(it) }
                     if (resumedAt > 0) Row(
@@ -492,6 +489,8 @@ class PlayerActivity : ComponentActivity() {
         resumedAt = 0L
         auto = automatic
         if (!automatic) { autoTried = 0; prefs.edit().putString("source2", Sources.all[index].name).apply() }
+        // Picking a source by hand in a party moves everyone to it.
+        party?.let { p -> if (!automatic) p.state(p.st?.playing ?: true, if (::exo.isInitialized) exo.currentPosition else 0, season, episode, "source", Sources.all[index].name) }
         sourceIndex = index
         startedAt = SystemClock.uptimeMillis()
         attempt++
@@ -714,10 +713,9 @@ class PlayerActivity : ComponentActivity() {
 
     private fun fastest(): List<Int> = Sources.fallbackOrder.sortedBy { prefs.getLong("speed:${Sources.all[it].name}", 12_000L) }
 
-    /** Shows go Club → Azute → Nero → Flixify, then the rest by speed. Films go fastest first. */
+    /** Main → Club → Azute → Nero → Flixify, then the rest by speed. */
     private fun order(): List<Int> {
-        if (kind != Kind.TV) return fastest()
-        val fixed = listOf("Club", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
+        val fixed = listOf(Sources.DEFAULT, "Club", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
 
@@ -886,8 +884,8 @@ class PlayerActivity : ComponentActivity() {
         Prefetch.title(t, s, e)
         // Like Netflix: the next episode's stream is found now, so it starts the moment this one ends.
         lifecycleScope.launch {
-            val p = Source.viaHelper("Club", kind, id, s, e) ?: return@launch
-            preloaded = Triple("Club:$s:$e", p, SystemClock.uptimeMillis())
+            val p = Source.viaHelper(Sources.DEFAULT, kind, id, s, e) ?: return@launch
+            preloaded = Triple("${Sources.DEFAULT}:$s:$e", p, SystemClock.uptimeMillis())
         }
     }
     /** The next episode's stream, found ahead of time: "source:season:episode", the stream, when it was found. */
@@ -904,7 +902,7 @@ class PlayerActivity : ComponentActivity() {
         failedSources.clear()
         autoTried = 0
         partyEpisode()
-        start(Sources.index("Club"), automatic = true, save = false)  // every episode starts on Club
+        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT), automatic = true, save = false)
     }
 
     private var smartPending: (() -> Unit)? = null
@@ -942,7 +940,7 @@ class PlayerActivity : ComponentActivity() {
         runSmart()
         failedSources.clear(); autoTried = 0
         partyEpisode()
-        start(Sources.index("Club"), automatic = true, save = false)
+        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT), automatic = true, save = false)
     }
 
     /** Plays a finished download straight from the phone. */
@@ -1163,11 +1161,12 @@ class PlayerActivity : ComponentActivity() {
     private val chatLines = androidx.compose.runtime.mutableStateListOf<Triple<Long, String, String>>()
     private var bufferJob: kotlinx.coroutines.Job? = null
     private var toldWaiting = true
+    private var partyJumped = 0L
 
     private fun startParty(code: String, host: Boolean) {
         partyHost = host; partyStarted = !host
         partyLow = prefs.getBoolean("tg_low", false); partyWait = prefs.getBoolean("tg_wait", true)
-        val link = PartyLink(code, I18n.name) { m -> onPartyMessage(m) }
+        val link = PartyLink(code, I18n.name, Ping.deviceId(this)) { m -> onPartyMessage(m) }
         party = link
         link.open()
         lifecycleScope.launch { while (party === link) { kotlinx.coroutines.delay(1000); partyTick(link) } }
@@ -1207,12 +1206,15 @@ class PlayerActivity : ComponentActivity() {
     /** Line this player up with the party: same moment, playing or paused. */
     private fun partyApply(first: Boolean) {
         val p = party ?: return
-        if (phase != Phase.NATIVE) return
         val st = p.st ?: return
+        // Everyone on the party's source, so the same second is the same picture.
+        val want = Sources.all.indexOfFirst { it.name == st.src }
+        if (want >= 0 && want != sourceIndex && want !in failedSources && phase != Phase.FINDING) { partySynced = false; start(want, automatic = true, save = false); return }
+        if (phase != Phase.NATIVE) return
         if (kind == Kind.TV && (st.s != season || st.e != episode)) { partyGoTo(st.s, st.e); return }
-        val want = p.expectedMs() ?: return
+        val at = p.expectedMs() ?: return
         quiet()
-        if (kotlin.math.abs(exo.currentPosition - want) > if (first) 1000 else 1500) exo.seekTo(want.coerceAtLeast(0))
+        if (kotlin.math.abs(exo.currentPosition - at) > if (first) 1000 else 1500) exo.seekTo(at.coerceAtLeast(0))
         exo.playWhenReady = st.playing && !held(p) && partyStarted
     }
 
@@ -1229,17 +1231,17 @@ class PlayerActivity : ComponentActivity() {
         if (!partySynced || phase != Phase.NATIVE || SystemClock.uptimeMillis() < partyQuiet) return
         if (why == "pause" && held(p)) return
         val playing = if (why == "seek") p.st?.playing ?: exo.playWhenReady else exo.playWhenReady
-        p.state(playing, exo.currentPosition, season, episode, why)
+        p.state(playing, exo.currentPosition, season, episode, why, source.name)
     }
 
     private fun partyBuffering(state: Int) {
         val p = party ?: return
         if (state == Player.STATE_BUFFERING) {
             bufferJob?.cancel()
-            bufferJob = lifecycleScope.launch { kotlinx.coroutines.delay(1200); if (exo.playbackState == Player.STATE_BUFFERING && !toldWaiting) { toldWaiting = true; p.waiting(true) } }
+            bufferJob = lifecycleScope.launch { kotlinx.coroutines.delay(1200); if (exo.playbackState == Player.STATE_BUFFERING && !toldWaiting && partyWait) { toldWaiting = true; p.waiting(true, exo.currentPosition) } }
         } else if (state == Player.STATE_READY) {
             bufferJob?.cancel()
-            if (toldWaiting) { toldWaiting = false; p.waiting(false) }
+            if (toldWaiting) { toldWaiting = false; p.waiting(false, exo.currentPosition) }
         }
     }
 
@@ -1249,7 +1251,7 @@ class PlayerActivity : ComponentActivity() {
         val st = p.st
         if (partyHost && !partyStarted && p.others.isNotEmpty() && p.others.none { it.waiting } && exo.playbackState == Player.STATE_READY) {
             partyStarted = true; partySynced = true
-            p.state(true, exo.currentPosition, season, episode, "start")
+            p.state(true, exo.currentPosition, season, episode, "start", source.name)
             return
         }
         if (st == null || !partyStarted) { if (exo.playWhenReady && !partyStarted) { quiet(); exo.playWhenReady = false }; return }
@@ -1258,7 +1260,8 @@ class PlayerActivity : ComponentActivity() {
         if (!st.playing || !exo.isPlaying) { exo.setPlaybackSpeed(1f); return }
         val d = (p.expectedMs() ?: return) - exo.currentPosition
         when {
-            kotlin.math.abs(d) > 3000 -> { exo.setPlaybackSpeed(1f); quiet(); exo.seekTo(exo.currentPosition + d) }
+            // Jump only now and then: on a slow connection, jumping again and again just keeps it loading.
+            kotlin.math.abs(d) > 3000 && SystemClock.uptimeMillis() - partyJumped > 15_000 -> { partyJumped = SystemClock.uptimeMillis(); exo.setPlaybackSpeed(1f); quiet(); exo.seekTo(exo.currentPosition + d) }
             kotlin.math.abs(d) < 250 -> exo.setPlaybackSpeed(1f)
             else -> exo.setPlaybackSpeed(if (d > 0) 1.08f else 0.92f)
         }
@@ -1267,7 +1270,7 @@ class PlayerActivity : ComponentActivity() {
     private fun partyEpisode() {
         val p = party ?: return
         partySynced = false
-        p.state(true, 0, season, episode, "next")
+        p.state(true, 0, season, episode, "next", source.name)
     }
 
     private fun partyGoTo(s: Int, e: Int) {
@@ -1279,7 +1282,7 @@ class PlayerActivity : ComponentActivity() {
         updateLabel()
         title?.let { store.watched(it, season, episode) }
         failedSources.clear(); autoTried = 0; partySynced = false
-        start(Sources.index("Club"), automatic = true, save = false)
+        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.DEFAULT), automatic = true, save = false)
     }
 
     private fun applyLowData() {
@@ -1297,7 +1300,7 @@ class PlayerActivity : ComponentActivity() {
             // Waiting: for them to join (host), or for whoever is loading.
             val loading = p.others.filter { it.waiting }
             val alone = partyHost && !partyStarted
-            if (alone || (partyWait && loading.isNotEmpty() && p.st?.playing == true)) {
+            if (alone || (loading.isNotEmpty() && (p.st?.playing == true || p.st?.held == true))) {
                 Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.Black.copy(alpha = .96f), Color.Black.copy(alpha = .78f)))), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                         if (alone) {
@@ -1317,7 +1320,7 @@ class PlayerActivity : ComponentActivity() {
                             LaunchedEffect(Unit) { kotlinx.coroutines.delay(300); runCatching { fr.requestFocus() } }
                             PrimaryButton("Start now", R.drawable.ic_play_fill, Modifier.focusRequester(fr)) {
                                 partyStarted = true; partySynced = true
-                                p.state(true, exo.currentPosition, season, episode, "play")
+                                p.state(true, exo.currentPosition, season, episode, "play", source.name)
                             }
                         } else {
                             Avatar(loading.first().name, 76.dp, 0)
@@ -1573,6 +1576,11 @@ class PlayerActivity : ComponentActivity() {
                 val u = uri.toString()
                 val path = (uri.path ?: "").lowercase()
                 if ((path.endsWith(".vtt") || path.endsWith(".srt")) && !AdBlock.blocks(host)) main.post { if (phase == Phase.FINDING) pageSubs.add(u) }
+                // A page handing over a plain video file (e.g. Vidsrc HD's "dash-proxy?url=….mp4").
+                if (u.contains("proxy?url=", ignoreCase = true) && u.contains(".mp4", ignoreCase = true)) {
+                    val headers = request.requestHeaders.orEmpty()
+                    main.post { if (phase == Phase.FINDING || phase == Phase.WEB) onCandidate(Stream(u, headers, hls = false)) }
+                } else
                 if (u.contains(".m3u8", ignoreCase = true) || Regex("/(stream|master|playlist|manifest)(\\.\\w+)?$").containsMatchIn(path) ||
                     (path.contains("/hls/") && !Regex("\\.(ts|m4s|mp4|aac|key|jpg|jpeg|png|webp|gif|vtt|js|css)$").containsMatchIn(path))) {
                     val headers = request.requestHeaders.orEmpty()
@@ -1634,6 +1642,8 @@ class PlayerActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pip = isInPictureInPictureMode
     }
+
+    override fun onStart() { super.onStart(); party?.wake() }
 
     override fun onStop() {
         super.onStop()

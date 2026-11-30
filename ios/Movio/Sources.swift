@@ -57,17 +57,15 @@ enum Sources {
         StreamSource(name: "Pass", base: "https://vidcore.net"),
         StreamSource(name: "Vidmux", base: "https://vidlux.site/embed"),
         StreamSource(name: "Vix", base: "https://vixsrc.to"),
-        StreamSource(name: "Vidsrc HD", base: "https://braflix.dev/embed", web: true),
-        StreamSource(name: "Vidads", base: "https://vidstuck.cc/embed", web: true),
-        StreamSource(name: "Braflix", base: "https://api.cineby.homes/embed", web: true),
-        StreamSource(name: "Vidind", base: "https://player.vidify.top/embed", web: true),
-        StreamSource(name: "Mistify", base: "https://vaplayer.ru/embed", web: true),
-        StreamSource(name: "Diablo", base: "https://vsembed.ru/embed", web: true),
-        StreamSource(name: "Vidsrc", base: "https://vidsrc2.ru/embed", web: true),
+        // Its page hands over a plain video file, so it plays in Movio's player too.
+        StreamSource(name: "Vidsrc HD", base: "https://braflix.dev/embed"),
     ]
 
+    /// Plays nearly everything (51 of 52 tested), the same way on every device: always tried first.
+    static let defaultName = "Main"
+
     /// Tried in order when a source can't play a title.
-    static let fallback: [Int] = Array(all.indices.filter { !all[$0].web }.prefix(8))
+    static let fallback: [Int] = Array(all.indices.filter { !all[$0].web }.prefix(9))
 
     static func index(_ name: String?) -> Int { all.firstIndex { $0.name == name } ?? 0 }
 
@@ -78,11 +76,10 @@ enum Sources {
         UserDefaults.standard.set(old.map { ($0 * 2 + seconds) / 3 } ?? seconds, forKey: k)
     }
 
-    /// Shows go Club → Nero → Peach → Flixify, then the rest by speed. Films go fastest first.
+    /// Main → Club → Nero → Peach → Flixify, then the rest by speed.
     static func order(_ kind: Kind) -> [Int] {
-        guard kind == .tv else { return fastest }
         var fixed: [Int] = []
-        for n in ["Club", "Nero", "Peach", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
+        for n in [defaultName, "Club", "Nero", "Peach", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
         return fixed + fastest.filter { !fixed.contains($0) }
     }
 

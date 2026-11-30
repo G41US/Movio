@@ -105,6 +105,9 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
                 if self.title.kind == .tv { self.next() }
             }
         })
+        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.party?.wake() }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] n in
             Task { @MainActor in
                 guard let self, (n.object as? AVPlayerItem) === self.player.currentItem else { return }
@@ -112,9 +115,8 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             }
         })
 
-        let perTitle = UserDefaults.standard.string(forKey: "src:\(title.key)")
-        // Shows: your pick for this show, else Club first. Films: your pick, your default, else the fastest.
-        let first = perTitle ?? (req.title.kind == .tv ? nil : store.sourceName) ?? Sources.order(req.title.kind).first.map { Sources.all[$0].name }
+        // Everything starts on Main (it plays nearly everything, the same on every device).
+        let first = Sources.defaultName
         Task {
             runtime = await TMDB.runtime(title.kind, title.id, season, episode)
             if title.kind == .tv { episodes = (try? await TMDB.episodes(title.id, season)) ?? [] }
@@ -157,6 +159,8 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     func start(_ index: Int, automatic: Bool, useCache: Bool = true) {
         if phase == .playing { savePosition() }
         if !automatic { autoTried = 0; store.setSource(Sources.all[index].name) }
+        // Picking a source by hand in a party moves everyone to it.
+        if !automatic, let p = party { p.state(playing: p.st?.playing ?? true, pos: position, s: season, e: episode, why: "source", src: Sources.all[index].name) }
         auto = automatic
         sourceIndex = index
         attempt += 1
@@ -614,11 +618,12 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     private var partyQuiet = Date.distantPast
     private var bufferSince: Date?
     private var toldWaiting = true
+    private var partyJumped = Date.distantPast
     private var floatId = 0
 
     private func startParty(_ code: String, host: Bool) {
         partyHost = host; partyStarted = !host
-        let link = PartyLink(code: code, name: Profile.shared.name)
+        let link = PartyLink(code: code, name: Profile.shared.name, me: Ping.deviceId)
         link.onMessage = { [weak self] m in self?.onParty(m) }
         party = link
         link.open()
@@ -651,6 +656,10 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
 
     /// Line this player up with the party: same moment, playing or paused.
     private func partyApply(first: Bool) {
+        // Everyone on the party's source, so the same second is the same picture.
+        if let p = party, let st = p.st, let i = Sources.all.firstIndex(where: { $0.name == st.src }), i != sourceIndex, !failedSources.contains(i), phase != .finding {
+            partySynced = false; start(i, automatic: true); return
+        }
         guard let p = party, phase == .playing, let st = p.st, let want = p.expected else { return }
         if title.kind == .tv && (st.s != season || st.e != episode) { partyGoTo(st.s, st.e); return }
         quiet()
@@ -668,17 +677,17 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     /// You pressed play or pause, or jumped: everyone follows.
     private func partyMine(_ why: String, playing: Bool?) {
         guard let p = party, partySynced, phase == .playing, Date() > partyQuiet else { return }
-        p.state(playing: playing ?? p.st?.playing ?? isPlaying, pos: position, s: season, e: episode, why: why)
+        p.state(playing: playing ?? p.st?.playing ?? isPlaying, pos: position, s: season, e: episode, why: why, src: source.name)
     }
 
     private func partyBuffering() {
         guard let p = party, phase == .playing else { return }
         if player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
             if bufferSince == nil { bufferSince = Date() }
-            if !toldWaiting, let b = bufferSince, Date().timeIntervalSince(b) > 1.2 { toldWaiting = true; p.waiting(true) }
+            if !toldWaiting, partyWait, let b = bufferSince, Date().timeIntervalSince(b) > 1.2 { toldWaiting = true; p.waiting(true, pos: position) }
         } else {
             bufferSince = nil
-            if toldWaiting && (player.currentItem?.status == .readyToPlay) { toldWaiting = false; p.waiting(false) }
+            if toldWaiting && (player.currentItem?.status == .readyToPlay) { toldWaiting = false; p.waiting(false, pos: position) }
         }
     }
 
@@ -687,7 +696,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         guard let p = party, phase == .playing else { return }
         if partyHost && !partyStarted && !p.others.isEmpty && !p.others.contains(where: { $0.waiting }) && player.currentItem?.status == .readyToPlay {
             partyStarted = true; partySynced = true
-            p.state(playing: true, pos: position, s: season, e: episode, why: "start")
+            p.state(playing: true, pos: position, s: season, e: episode, why: "start", src: source.name)
             return
         }
         guard let st = p.st, partyStarted else { if player.rate > 0 && !partyStarted { quiet(); player.pause() }; return }
@@ -697,14 +706,15 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         }
         guard st.playing, player.timeControlStatus == .playing, let want = p.expected else { return }
         let d = want - position
-        if abs(d) > 3 { quiet(); player.rate = 1; player.seek(to: CMTime(seconds: want, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        // Jump only now and then: on a slow connection, jumping again and again just keeps it loading.
+        if abs(d) > 3 && Date().timeIntervalSince(partyJumped) > 15 { partyJumped = Date(); quiet(); player.rate = 1; player.seek(to: CMTime(seconds: want, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
         else { player.rate = abs(d) < 0.25 ? 1 : (d > 0 ? 1.08 : 0.92) }
     }
 
     private func partyEpisode() {
         guard let p = party else { return }
         partySynced = false
-        p.state(playing: true, pos: 0, s: season, e: episode, why: "next")
+        p.state(playing: true, pos: 0, s: season, e: episode, why: "next", src: source.name)
     }
 
     private func partyGoTo(_ s: Int, _ e: Int) {
@@ -726,7 +736,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
     func setPartyLow(_ on: Bool) { partyLow = on; UserDefaults.standard.set(on, forKey: "tg_low"); applyLowData() }
     func setPartyWait(_ on: Bool) { partyWait = on; UserDefaults.standard.set(on, forKey: "tg_wait") }
-    func startNow() { guard let p = party else { return }; partyStarted = true; partySynced = true; player.play(); p.state(playing: true, pos: position, s: season, e: episode, why: "play") }
+    func startNow() { guard let p = party else { return }; partyStarted = true; partySynced = true; player.play(); p.state(playing: true, pos: position, s: season, e: episode, why: "play", src: source.name) }
     func leaveParty() { party?.close(); party = nil; player.rate = isPlaying ? 1 : 0; applyLowData() }
 
     func close() {
@@ -1208,7 +1218,7 @@ struct PartyOverlay: View {
         let loading = p.others.filter { $0.waiting }
         let alone = m.partyHost && !m.partyStarted
         ZStack {
-            if alone || (m.partyWait && !loading.isEmpty && p.st?.playing == true) {
+            if alone || (!loading.isEmpty && (p.st?.playing == true || p.st?.held == true)) {
                 RadialGradient(colors: [.black.opacity(0.82), .black.opacity(0.5)], center: .center, startRadius: 10, endRadius: 500).ignoresSafeArea()
                 VStack(spacing: 10) {
                     if alone {

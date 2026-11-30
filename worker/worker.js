@@ -571,10 +571,29 @@ export class Together {
  * the others wait. Also carries reactions and chat. Rooms forget themselves 12 hours after the last visit.
  */
 export class Room {
-  constructor(state) { this.state = state; this.storage = state.storage; }
+  constructor(state) {
+    this.state = state; this.storage = state.storage;
+    // Phones answer "ping" every few seconds without waking the room; quiet sockets are ghosts.
+    try { state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); } catch {}
+  }
+  seen(ws) {
+    const m = ws.deserializeAttachment() || {};
+    let t = 0; try { t = this.state.getWebSocketAutoResponseTimestamp(ws)?.getTime() || 0; } catch {}
+    return Math.max(m.at || 0, t);
+  }
+  live() {
+    const now = Date.now(), byId = new Map();
+    for (const ws of this.state.getWebSockets()) {
+      const m = ws.deserializeAttachment() || {};
+      if (!m.id || (ws.readyState !== undefined && ws.readyState > 1)) continue;
+      if (now - this.seen(ws) > 50000) { try { ws.close(4000, "quiet"); } catch {} continue; }   // gone without saying goodbye
+      const prev = byId.get(m.id);
+      if (!prev || this.seen(ws) >= this.seen(prev)) byId.set(m.id, ws);
+    }
+    return [...byId.values()];
+  }
   members() {
-    return this.state.getWebSockets().map((ws) => ws.deserializeAttachment() || {}).filter((m) => m.id)
-      .map((m) => ({ id: m.id, name: m.name, waiting: !!m.waiting }));
+    return this.live().map((ws) => ws.deserializeAttachment()).map((m) => ({ id: m.id, name: m.name, waiting: !!m.waiting }));
   }
   send(msg, except) { const s = JSON.stringify({ ...msg, now: Date.now() }); for (const ws of this.state.getWebSockets()) if (ws !== except) try { ws.send(s); } catch {} }
   async fetch(req) {
@@ -582,36 +601,73 @@ export class Room {
     if (u.pathname === "/create") {
       if (await this.storage.get("title")) return new Response("taken", { status: 409 });
       const b = await req.json().catch(() => ({}));
-      await this.storage.put({ title: b.title || {}, code: u.searchParams.get("code"), host: String(b.name || "").slice(0, 24), st: { playing: false, pos: 0, at: Date.now(), s: b.title?.s || 1, e: b.title?.e || 1 } });
-      await this.storage.setAlarm(Date.now() + 12 * 3600e3);
+      await this.storage.put({ title: b.title || {}, code: u.searchParams.get("code"), host: String(b.name || "").slice(0, 24), st: { playing: false, pos: 0, at: Date.now(), s: b.title?.s || 1, e: b.title?.e || 1, src: "" } });
+      await this.storage.setAlarm(Date.now() + 24 * 3600e3);
       return Response.json({ room: u.searchParams.get("code") });
     }
     const title = await this.storage.get("title");
     if (!title) return new Response("not found", { status: 404 });
-    if (u.pathname === "/info") return Response.json({ title, host: await this.storage.get("host"), members: this.members() });
+    if (u.pathname === "/info") return Response.json({ title, host: await this.storage.get("host"), st: await this.storage.get("st"), members: this.members() });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("ws only", { status: 426 });
+    // The same person coming back (new network, app reopened) keeps their place: their old connection is closed.
+    const id = String(u.searchParams.get("id") || "").replace(/[^\w-]/g, "").slice(0, 40) || crypto.randomUUID().slice(0, 8);
+    let back = false;
+    for (const ws of this.state.getWebSockets()) if ((ws.deserializeAttachment() || {}).id === id) { back = true; try { ws.close(4001, "replaced"); } catch {} }
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id: crypto.randomUUID().slice(0, 8), name: String(u.searchParams.get("name") || "Friend").slice(0, 24), waiting: true });
-    server.send(JSON.stringify({ t: "hello", you: server.deserializeAttachment().id, title, st: await this.storage.get("st"), members: this.members(), now: Date.now() }));
-    this.send({ t: "members", members: this.members(), joined: server.deserializeAttachment().name }, server);
-    await this.storage.setAlarm(Date.now() + 12 * 3600e3);
+    const name = String(u.searchParams.get("name") || "Friend").slice(0, 24);
+    server.serializeAttachment({ id, name, waiting: false, at: Date.now() });
+    server.send(JSON.stringify({ t: "hello", you: id, title, st: await this.storage.get("st"), members: this.members(), now: Date.now() }));
+    this.send({ t: "members", members: this.members(), joined: back ? undefined : name }, server);
+    await this.storage.setAlarm(Date.now() + 24 * 3600e3);
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, raw) {
+    if (raw === "ping") { try { ws.send("pong"); } catch {} return; }
     let m; try { m = JSON.parse(raw); } catch { return; }
-    const me = ws.deserializeAttachment() || {};
+    const me = { ...(ws.deserializeAttachment() || {}), at: Date.now() };
+    ws.serializeAttachment(me);
     if (m.t === "state") {
-      const st = { playing: !!m.playing, pos: Math.max(0, +m.pos || 0), at: Date.now(), s: +m.s || 1, e: +m.e || 1 };
+      const old = (await this.storage.get("st")) || {};
+      let st = { playing: !!m.playing, pos: Math.max(0, +m.pos || 0), at: Date.now(), s: +m.s || 1, e: +m.e || 1, src: String(m.src ?? old.src ?? "").slice(0, 30), held: false };
+      // Play pressed while someone is still loading: start the moment they're ready.
+      if (st.playing && this.members().some((x) => x.waiting) && m.why !== "next") st = { ...st, playing: false, held: true };
+      // A jump while the party waits for someone keeps it waiting (only Pause stops it for real).
+      if (old.held && m.why === "seek") st = { ...st, playing: false, held: true };
       await this.storage.put("st", st);
       this.send({ t: "state", st, by: me.name, byId: me.id, why: m.why || "" });  // to everyone, sender too: all follow the newest state
     } else if (m.t === "wait") {
       ws.serializeAttachment({ ...me, waiting: !!m.on });
       this.send({ t: "members", members: this.members() });
+      await this.holdCheck(m.on ? +m.pos : NaN, me);
     } else if (m.t === "react") this.send({ t: "react", e: String(m.e || "❤️").slice(0, 8), by: me.name });
     else if (m.t === "chat") this.send({ t: "chat", m: String(m.m || "").slice(0, 300), by: me.name, id: me.id });
+    else if (m.t === "check") await this.holdCheck(NaN);
+    else if (m.t === "bye") { try { ws.close(1000, "bye"); } catch {} ; await this.webSocketClose(ws, true); }
   }
-  async webSocketClose(ws) { try { ws.close(); } catch {} ; this.send({ t: "members", members: this.members().filter((x) => x.id !== (ws.deserializeAttachment() || {}).id), left: (ws.deserializeAttachment() || {}).name }); }
+  /** Someone is loading: the party's clock stops (so nobody is pushed ahead later); everyone ready: it carries on together. */
+  async holdCheck(pos, who = {}) {
+    const st = await this.storage.get("st");
+    if (!st) return;
+    const now = Date.now(), waiting = this.members().some((x) => x.waiting);
+    let next = null;
+    if (waiting && st.playing) {
+      let at = st.pos + (now - st.at) / 1000;
+      if (pos >= 0 && pos < at && at - pos < 30) at = pos;   // stop where the slow one is, not ahead of them
+      next = { ...st, pos: at, at: now, playing: false, held: true };
+    } else if (!waiting && st.held) next = { ...st, at: now + 700, playing: true, held: false };   // a short head start for every screen
+    if (!next) return;
+    await this.storage.put("st", next);
+    this.send({ t: "state", st: next, by: who.name || "", byId: who.id || "", why: next.held ? "wait" : "resume" });
+  }
+  async webSocketClose(ws, bye) {
+    const me = ws.deserializeAttachment() || {};
+    try { ws.close(); } catch {}
+    const still = this.members().filter((x) => x.id !== me.id || !bye);
+    // Only say they left when they chose to; a dropped connection comes back by itself.
+    this.send({ t: "members", members: still.filter((x) => this.live().some((w) => w !== ws && (w.deserializeAttachment() || {}).id === x.id)), left: bye ? me.name : undefined });
+    await this.holdCheck(NaN);
+  }
   async webSocketError(ws) { await this.webSocketClose(ws); }
-  async alarm() { if (!this.state.getWebSockets().length) await this.storage.deleteAll(); else await this.storage.setAlarm(Date.now() + 12 * 3600e3); }
+  async alarm() { if (!this.state.getWebSockets().length) await this.storage.deleteAll(); else await this.storage.setAlarm(Date.now() + 24 * 3600e3); }
 }

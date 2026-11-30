@@ -65,22 +65,38 @@ const TG = (() => {
   function leave() {
     if (!PARTY) return;
     const p = PARTY; PARTY = null;
+    send(p, { t: "bye" });
     try { p.ws.close(); } catch {}
-    clearInterval(p.beat);
+    clearInterval(p.beat); clearInterval(p.hb);
+    document.removeEventListener("visibilitychange", p.vis);
   }
   function connect(code, host) {
     leave();
     const p = { code, host, members: [], st: null, skew: 0, low: localStorage.getItem("tg.low") === "1", wait: localStorage.getItem("tg.wait") !== "0", reacts: true };
     PARTY = p;
+    // You stay in the party until you press Leave: a dropped connection quietly comes back as the same person.
+    const me = localStorage.getItem("devid") || "";
+    let tries = 0, timer = 0;
     const open = () => {
+      clearTimeout(timer);
       if (PARTY !== p) return;
-      const ws = new WebSocket(`${HELPER.replace(/^http/, "ws")}/room/${code}/ws?name=${encodeURIComponent(I.name || "Friend")}`);
+      if (p.ws && p.ws.readyState <= 1) return;
+      const ws = new WebSocket(`${HELPER.replace(/^http/, "ws")}/room/${code}/ws?id=${encodeURIComponent(me)}&name=${encodeURIComponent(I.name || "Friend")}`);
       p.ws = ws;
-      ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } if (DBG) console.log("tg<", ev.data.slice(0, 200)); p.skew = m.now - Date.now(); onMessage(p, m); };
-      ws.onclose = () => { if (PARTY === p) setTimeout(open, 2000); };   // dropped: come back in
+      ws.onopen = () => { tries = 0; };
+      ws.onmessage = (ev) => { if (ev.data === "pong") return; let m; try { m = JSON.parse(ev.data); } catch { return; } if (DBG) console.log("tg<", ev.data.slice(0, 200)); p.skew = m.now - Date.now(); onMessage(p, m); };
+      ws.onclose = () => { if (PARTY === p && p.ws === ws) timer = setTimeout(open, Math.min(1000 * 2 ** tries++, 8000)); };
     };
+    p.reopen = open;
     open();
     p.beat = setInterval(() => drift(p), 1000);
+    // A heartbeat: keeps phone networks from dropping the line, and shows the room we're still here.
+    p.hb = setInterval(() => {
+      if (p.ws?.readyState === 1) { try { p.ws.send("ping"); } catch {} if (p.st?.held) send(p, { t: "check" }); }
+      else open();
+    }, 12000);
+    p.vis = () => { if (!document.hidden) open(); };
+    document.addEventListener("visibilitychange", p.vis);
   }
   const DBG = localStorage.getItem("tg.debug") === "1";
   const send = (p, m) => { if (DBG) console.log("tg>", JSON.stringify(m)); try { p?.ws?.readyState === 1 && p.ws.send(JSON.stringify(m)); } catch {} };
@@ -108,6 +124,8 @@ const TG = (() => {
 
   // Bring this player in line with the party: same episode, same moment, playing or paused.
   function apply(p, first) {
+    // Everyone on the same source as the party, so the same second is the same picture.
+    if (P && p.st?.src && P.source && P.source !== p.st.src && P.order.includes(p.st.src) && !P.tried.has(p.st.src)) { start(p.st.src, true); return; }
     const v = P?.video;
     bar(p);
     if (!v || !p.st || !(v.duration > 0)) return;
@@ -124,7 +142,8 @@ const TG = (() => {
     const v = P?.video;
     if (!v || !p.st || !p.st.playing || held(p) || v.paused || v.seeking) { if (v) v.playbackRate = 1; return; }
     const d = expected(p.st, p) - v.currentTime;
-    if (Math.abs(d) > 3) { v.playbackRate = 1; p.applying = true; p.quiet = Date.now() + 1500; v.currentTime = expected(p.st, p); setTimeout(() => (p.applying = false), 400); }
+    // Jump only now and then: on a slow connection, jumping again and again just keeps it loading.
+    if (Math.abs(d) > 3 && Date.now() - (p.jumped || 0) > 15000) { p.jumped = Date.now(); v.playbackRate = 1; p.applying = true; p.quiet = Date.now() + 1500; v.currentTime = expected(p.st, p); setTimeout(() => (p.applying = false), 400); }
     else v.playbackRate = Math.abs(d) < 0.25 ? 1 : d > 0 ? 1.08 : 0.92;
   }
   // Someone is loading: everyone waits (unless "Wait for each other" is off).
@@ -138,18 +157,18 @@ const TG = (() => {
     if (p.host && !p.started && others(p).length && !others(p).some((m) => m.waiting) && v.readyState >= 2) {
       p.started = true; p.synced = true;
       st.querySelector(".tgwait")?.remove();
-      send(p, { t: "state", playing: true, pos: v.currentTime, s: P.s, e: P.e, why: "start", echo: true });
+      send(p, { t: "state", playing: true, pos: v.currentTime, s: P.s, e: P.e, src: P.source, why: "start", echo: true });
       return;
     }
     const alone = p.host && !p.started;
-    if (alone || (held(p) && p.st?.playing)) {
+    if (alone || (others(p).some((m) => m.waiting) && (p.st?.playing || p.st?.held))) {
       if (!v.paused) { p.applying = true; p.quiet = Date.now() + 1200; v.pause(); setTimeout(() => (p.applying = false), 300); }
       if (!box) { box = document.createElement("div"); box.className = "tgwait"; st.append(box); }
       box.innerHTML = alone
         ? `<div class="tgcode">${[...p.code].map((c) => `<span>${c}</span>`).join("")}</div><b>${others(p).length ? esc(I.f("{1} is getting ready…", others(p)[0].name)) : I.t("Waiting for them to join…")}</b>
            <small>${I.t("They can join from your invite, or by entering this code in Movio's Together tab")}</small><button class="btn white">${I.t("Start now")}</button>`
         : `<div class="tgring"><span>${esc((who[0] || "?")[0])}</span></div><b>${esc(I.f("Waiting for {1}…", who.join(", ")))}</b><small>${I.t("You'll both carry on together in a moment.")}</small>`;
-      box.querySelector(".btn")?.addEventListener("click", () => { p.started = true; p.synced = true; box.remove(); send(p, { t: "state", playing: true, pos: v.currentTime, s: P.s, e: P.e, why: "play", echo: true }); });
+      box.querySelector(".btn")?.addEventListener("click", () => { p.started = true; p.synced = true; box.remove(); send(p, { t: "state", playing: true, pos: v.currentTime, s: P.s, e: P.e, src: P.source, why: "play", echo: true }); });
     } else if (box) {
       box.remove();
       if (p.st?.playing && v.paused) { p.applying = true; p.quiet = Date.now() + 1500; v.currentTime = expected(p.st, p); v.play().catch(() => {}); setTimeout(() => (p.applying = false), 400); }
@@ -167,7 +186,7 @@ const TG = (() => {
       if (!p.synced || p.applying || PARTY !== p || Date.now() < (p.quiet || 0)) return;
       // A jump keeps the party playing (or paused) as it was; only Play and Pause change that.
       const playing = why === "seek" ? !!(p.st?.playing ?? !v.paused) : !v.paused;
-      send(p, { t: "state", playing, pos: v.currentTime, s: me.s, e: me.e, why });
+      send(p, { t: "state", playing, pos: v.currentTime, s: me.s, e: me.e, src: P?.source, why });
     };
     v.addEventListener("play", () => { if (!p.applying && held(p)) { mine("play"); p.applying = true; p.quiet = Date.now() + 1200; v.pause(); setTimeout(() => (p.applying = false), 300); return; } mine("play"); });
     v.addEventListener("pause", () => { if (!v.ended && !held(p)) mine("pause"); });
@@ -175,7 +194,7 @@ const TG = (() => {
     // Only a real stall (over a second) makes the others wait; tiny hiccups don't stop everyone.
     let wt = 0, told = true;
     const ready = () => { clearTimeout(wt); if (told) { told = false; send(p, { t: "wait", on: false }); } };
-    v.addEventListener("waiting", () => { clearTimeout(wt); wt = setTimeout(() => { if (v.readyState < 3 && !told) { told = true; send(p, { t: "wait", on: true }); } }, 1200); });
+    v.addEventListener("waiting", () => { clearTimeout(wt); wt = setTimeout(() => { if (v.readyState < 3 && !told && p.wait) { told = true; send(p, { t: "wait", on: true, pos: v.currentTime }); } }, 1200); });
     v.addEventListener("playing", ready);
     v.addEventListener("canplay", ready);
     v.addEventListener("loadedmetadata", () => setTimeout(() => { apply(p, true); setTimeout(() => (p.synced = true), 900); }, 300));
@@ -323,6 +342,7 @@ const TG = (() => {
     d.querySelector("#tgstart").onclick = () => { close(); start(t, s, e, [...on]).catch(() => toast(I.t("Couldn't reach Movio. Try again."))); };
     document.body.append(scrim, d);
   }
+  function source(n) { const p = PARTY; if (!p || !P) return; send(p, { t: "state", playing: p.st?.playing ?? true, pos: P.video?.currentTime || 0, s: P.s, e: P.e, src: n, why: "source" }); }
   function episode(s, e) { const p = PARTY; if (!p) return; p.st = { playing: true, pos: 0, at: Date.now() + p.skew, s, e }; send(p, { t: "state", playing: true, pos: 0, s, e, why: "next" }); }
-  return { view: view_, join, leave, attach, episode, low: (me) => PARTY && lowData(PARTY, me), pickAndStart, refresh, apply: () => PARTY && apply(PARTY, false) };
+  return { view: view_, join, leave, attach, episode, source, low: (me) => PARTY && lowData(PARTY, me), pickAndStart, refresh, apply: () => PARTY && apply(PARTY, false) };
 })();

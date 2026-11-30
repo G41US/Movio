@@ -106,9 +106,9 @@ object Tg {
  * The live link to a watch party: everyone follows one shared state (playing, position, episode).
  * Callbacks arrive on the main thread.
  */
-class PartyLink(val code: String, private val name: String, private val onMessage: (JSONObject) -> Unit) {
+class PartyLink(val code: String, private val name: String, private val me: String, private val onMessage: (JSONObject) -> Unit) {
     data class Member(val id: String, val name: String, val waiting: Boolean)
-    data class State(val playing: Boolean, val pos: Double, val at: Long, val s: Int, val e: Int)
+    data class State(val playing: Boolean, val pos: Double, val at: Long, val s: Int, val e: Int, val src: String = "", val held: Boolean = false)
 
     var you = ""
     var skew = 0L
@@ -117,13 +117,27 @@ class PartyLink(val code: String, private val name: String, private val onMessag
     private val main = Handler(Looper.getMainLooper())
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private var ws: WebSocket? = null
+    private var up = false
     private var closed = false
+    private var tries = 0
+
+    /** You stay in the party until you press Leave: a dropped line quietly comes back as the same person. */
+    private val beat = object : Runnable {
+        override fun run() {
+            if (closed) return
+            if (up) { runCatching { ws?.send("ping") }; if (st?.held == true) send(JSONObject().put("t", "check")) } else if (ws == null) open()
+            main.postDelayed(this, 12_000)
+        }
+    }
 
     fun open() {
-        if (closed) return
-        val url = HELPER.replace("https://", "wss://") + "/room/$code/ws?name=" + java.net.URLEncoder.encode(name.ifBlank { "Friend" }, "UTF-8")
+        if (closed || ws != null) return
+        val url = HELPER.replace("https://", "wss://") + "/room/$code/ws?id=" + java.net.URLEncoder.encode(me, "UTF-8") + "&name=" + java.net.URLEncoder.encode(name.ifBlank { "Friend" }, "UTF-8")
+        if (tries == 0) { main.removeCallbacks(beat); main.postDelayed(beat, 12_000) }
         ws = http.newWebSocket(Request.Builder().url(url).header("User-Agent", "Movio-Android").build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { main.post { if (ws === webSocket) { up = true; tries = 0 } } }
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (text == "pong") return
                 val m = runCatching { JSONObject(text) }.getOrNull() ?: return
                 main.post {
                     skew = m.optLong("now", System.currentTimeMillis()) - System.currentTimeMillis()
@@ -135,25 +149,37 @@ class PartyLink(val code: String, private val name: String, private val onMessag
                     onMessage(m)
                 }
             }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { main.postDelayed({ if (!closed) open() }, 2000) }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { main.postDelayed({ if (!closed) open() }, 2000) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dropped(webSocket)
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket)
         })
     }
+    private fun dropped(w: WebSocket) = main.post {
+        if (ws !== w) return@post   // an old line closing: nothing to do
+        ws = null; up = false
+        if (!closed) main.postDelayed({ open() }, minOf(1000L shl minOf(tries++, 3), 8000L))
+    }
+    /** Coming back to the app: reconnect straight away if the line went down meanwhile. */
+    fun wake() { if (!up && ws == null) open() }
     private fun setMembers(a: JSONArray?) {
         members.clear()
         if (a != null) for (i in 0 until a.length()) a.getJSONObject(i).let { members += Member(it.optString("id"), it.optString("name"), it.optBoolean("waiting")) }
     }
-    private fun state(o: JSONObject?) = o?.let { State(it.optBoolean("playing"), it.optDouble("pos"), it.optLong("at"), it.optInt("s", 1), it.optInt("e", 1)) }
+    private fun state(o: JSONObject?) = o?.let { State(it.optBoolean("playing"), it.optDouble("pos"), it.optLong("at"), it.optInt("s", 1), it.optInt("e", 1), it.optString("src"), it.optBoolean("held")) }
 
     val others get() = members.filter { it.id != you }
     /** Where the party is now (ms), from the last shared state. */
     fun expectedMs(): Long? = st?.let { (it.pos * 1000).toLong() + if (it.playing) System.currentTimeMillis() + skew - it.at else 0 }
 
     fun send(o: JSONObject) { runCatching { ws?.send(o.toString()) } }
-    fun state(playing: Boolean, posMs: Long, s: Int, e: Int, why: String) =
-        send(JSONObject().put("t", "state").put("playing", playing).put("pos", posMs / 1000.0).put("s", s).put("e", e).put("why", why))
-    fun waiting(on: Boolean) = send(JSONObject().put("t", "wait").put("on", on))
+    fun state(playing: Boolean, posMs: Long, s: Int, e: Int, why: String, src: String) =
+        send(JSONObject().put("t", "state").put("playing", playing).put("pos", posMs / 1000.0).put("s", s).put("e", e).put("why", why).put("src", src))
+    fun waiting(on: Boolean, posMs: Long) = send(JSONObject().put("t", "wait").put("on", on).put("pos", posMs / 1000.0))
     fun react(e: String) = send(JSONObject().put("t", "react").put("e", e))
     fun chat(m: String) = send(JSONObject().put("t", "chat").put("m", m))
-    fun close() { closed = true; runCatching { ws?.close(1000, null) }; http.dispatcher.executorService.shutdown() }
+    fun close() {
+        closed = true; main.removeCallbacks(beat)
+        val w = ws; ws = null
+        runCatching { w?.send(JSONObject().put("t", "bye").toString()); w?.close(1000, null) }
+        main.postDelayed({ http.dispatcher.executorService.shutdown() }, 1500)
+    }
 }
