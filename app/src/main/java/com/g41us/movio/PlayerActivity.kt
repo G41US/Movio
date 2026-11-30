@@ -576,7 +576,7 @@ class PlayerActivity : ComponentActivity() {
         webView.onResume()
         webView.visibility = View.VISIBLE
         webView.loadUrl(url, mapOf("Referer" to "https://braflix.at/"))
-        if (source.web) { showWeb(reload = false); return }
+        // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
         listOf(2_500L, 5_000L, 8_000L).forEach { d -> main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) tapCentre() }, d) }
         main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) sourceFailed() }, 12_000)
