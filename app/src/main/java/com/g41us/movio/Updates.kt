@@ -69,46 +69,97 @@ object Updates {
     private fun installedCode(context: Context): Long =
         PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
 
-    /** Blocking: downloads the APK and checks it's a newer Movio. [onProgress] gets 0..100, or -1. */
-    fun download(context: Context, info: UpdateInfo, onProgress: (Int) -> Unit): File {
+    private fun validUpdate(context: Context, file: File, version: String): Boolean {
+        val archive = context.packageManager.getPackageArchiveInfo(file.path, 0) ?: return false
+        return archive.packageName == context.packageName &&
+            archive.versionName == version &&
+            PackageInfoCompat.getLongVersionCode(archive) > installedCode(context)
+    }
+
+    /** Resumable download; preserves a partial APK and reuses a verified cached APK. */
+    fun download(context: Context, info: UpdateInfo, onProgress: (UpdateProgress) -> Unit): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val part = File(dir, "Movio.apk.part")
         val apk = File(dir, "Movio.apk")
+        if (apk.exists()) {
+            if (validUpdate(context, apk, info.versionName)) {
+                onProgress(UpdateProgress(100, 0L, 0L))
+                return apk
+            }
+            apk.delete()
+        }
+
+        val part = File(dir, "Movio.apk.part")
+        val urlFile = File(dir, "Movio.apk.url")
+        if (!part.exists() || !urlFile.exists() || urlFile.readText() != info.apkUrl) {
+            part.delete()
+            urlFile.writeText(info.apkUrl)
+        }
+
+        var offset = part.length()
         val conn = open(info.apkUrl)
         try {
-            if (conn.responseCode !in 200..299) throw IOException("Download failed. Try again.")
-            val total = conn.contentLengthLong
-            var done = 0L
-            var shown = -2
-            conn.inputStream.use { input ->
-                part.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
+            if (offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
+            var code = conn.responseCode
+            if (offset > 0 && code == HttpURLConnection.HTTP_OK) {
+                part.delete()
+                offset = 0L
+            } else if (code != HttpURLConnection.HTTP_PARTIAL && code !in 200..299) {
+                throw IOException("Download failed (HTTP $code). Try again.")
+            }
+
+            val rangeTotal = conn.getHeaderField("Content-Range")
+                ?.substringAfterLast("/")
+                ?.toLongOrNull()
+                ?.takeIf { it > 0 }
+            val total = rangeTotal ?: conn.contentLengthLong.let { length ->
+                if (length > 0 && offset > 0 && code == HttpURLConnection.HTTP_PARTIAL) offset + length else length
+            }
+            var done = offset
+            var lastBytes = done
+            var lastTime = android.os.SystemClock.elapsedRealtime()
+            var shownPct = -2
+            var shownTime = lastTime
+            onProgress(UpdateProgress(if (total > 0) (done * 100 / total).toInt() else -1, 0L, -1L))
+            conn.inputStream.buffered().use { input ->
+                part.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        val n = input.read(buf)
+                        val n = input.read(buffer)
                         if (n < 0) break
-                        out.write(buf, 0, n)
+                        output.write(buffer, 0, n)
                         done += n
-                        val pct = if (total > 0) (done * 100 / total).toInt() else -1
-                        if (pct != shown) { shown = pct; onProgress(pct) }
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val elapsed = (now - lastTime).coerceAtLeast(1L)
+                        val speed = ((done - lastBytes) * 1000L / elapsed).coerceAtLeast(0L)
+                        val pct = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else -1
+                        if (pct != shownPct || now - shownTime >= 500L) {
+                            val average = if (now > lastTime) (done * 1000L / (now - lastTime)).coerceAtLeast(0L) else speed
+                            val remaining = if (total > done && average > 0) (total - done) / average else -1L
+                            onProgress(UpdateProgress(pct, speed, remaining))
+                            shownPct = pct
+                            shownTime = now
+                            lastBytes = done
+                            lastTime = now
+                        }
                     }
                 }
             }
-            if (total > 0 && done != total) throw IOException("The download was cut off. Try again.")
+            if (total > 0 && part.length() != total) {
+                throw IOException("Download incomplete (${part.length()} of $total bytes). Retry to resume.")
+            }
             if (!part.renameTo(apk)) throw IOException("Couldn't save the update.")
+            if (!validUpdate(context, apk, info.versionName)) {
+                apk.delete()
+                throw IOException("The downloaded file wasn't a valid newer Movio update.")
+            }
+            onProgress(UpdateProgress(100, 0L, 0L))
+            return apk
         } finally {
             conn.disconnect()
-            part.delete()
         }
-        val archive = context.packageManager.getPackageArchiveInfo(apk.path, 0)
-        if (archive == null || archive.packageName != context.packageName) {
-            apk.delete(); throw IOException("The downloaded file wasn't a valid update.")
-        }
-        if (PackageInfoCompat.getLongVersionCode(archive) <= installedCode(context)) {
-            apk.delete(); throw IOException("You're on the latest version.")
-        }
-        return apk
     }
+
+    data class UpdateProgress(val pct: Int, val bytesPerSecond: Long, val secondsRemaining: Long)
 
     /** Returns false when the user first has to allow Movio to install apps. */
     fun install(context: Context, apk: File): Boolean {
