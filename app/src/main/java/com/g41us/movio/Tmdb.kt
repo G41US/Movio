@@ -46,7 +46,12 @@ data class Details(
     val trailer: String?,
     /** Poster with no title printed on it (or null if TMDB has none). */
     val cleanPoster: String?,
+    /** Set for a film still only in cinemas (copies online are likely filmed in a cinema). */
+    val cinema: Cinema? = null,
 )
+
+/** A film still only in cinemas; [hd] is when it comes out digitally ("8 Dec"), if known. */
+data class Cinema(val hd: String?)
 
 /** Artwork without baked-in title text, plus the title logo, for big hero images. */
 data class Art(val image: String?, val wide: Boolean, val logo: String?)
@@ -306,7 +311,7 @@ object Tmdb {
     }
 
     suspend fun details(t: Title): Details {
-        val o = get("${t.kind.api}/${t.id}", mapOf("append_to_response" to "credits,similar,recommendations,images,videos", "include_image_language" to "${I18n.lang},en,null"))
+        val o = get("${t.kind.api}/${t.id}", mapOf("append_to_response" to "credits,similar,recommendations,images,videos" + if (t.kind == Kind.MOVIE) ",release_dates" else "", "include_image_language" to "${I18n.lang},en,null"))
         val full = parse(o, t.kind) ?: t
         val genres = o.optJSONArray("genres")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("name") } } ?: emptyList()
         val runtime = if (t.kind == Kind.MOVIE) o.optInt("runtime").takeIf { it > 0 }
@@ -340,8 +345,27 @@ object Tmdb {
             (0 until a.length()).map { a.getJSONObject(it) }.filter { it.isNull("iso_639_1") || it.optString("iso_639_1").isBlank() }
                 .maxByOrNull { it.optDouble("vote_average", 0.0) * 10 + it.optInt("vote_count") }?.optString("file_path")
         }
-        return Details(full.copy(poster = full.poster ?: t.poster), o.optString("tagline"), runtime, genres, seasons, cast, similar, logo, trailer, clean)
+        return Details(full.copy(poster = full.poster ?: t.poster), o.optString("tagline"), runtime, genres, seasons, cast, similar, logo, trailer, clean,
+            if (t.kind == Kind.MOVIE) cinemaOnly(o.optJSONObject("release_dates")) else null)
     }
+
+    /** No digital or disc release anywhere yet, but in cinemas (within the last ~10 months): most copies online are filmed in a cinema. */
+    fun cinemaOnly(rd: JSONObject?): Cinema? {
+        val all = rd?.optJSONArray("results") ?: return null
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val dates = (0 until all.length()).flatMap { i ->
+            val a = all.getJSONObject(i).optJSONArray("release_dates") ?: return@flatMap emptyList()
+            (0 until a.length()).mapNotNull { j -> a.getJSONObject(j).let { r -> runCatching { r.optInt("type") to fmt.parse(r.optString("release_date").take(10))!!.time }.getOrNull() } }
+        }
+        val now = System.currentTimeMillis()
+        val cinema = dates.filter { it.first == 2 || it.first == 3 }.map { it.second }.filter { it <= now }
+        if (cinema.isEmpty() || now - cinema.min() > 300L * 86_400_000) return null
+        val home = dates.filter { it.first in 4..6 }.map { it.second }
+        if (home.any { it <= now }) return null
+        val next = home.minOrNull()?.let { java.text.SimpleDateFormat("d MMM", java.util.Locale(I18n.lang)).format(java.util.Date(it)) }
+        return Cinema(next)
+    }
+    suspend fun cinema(id: Int): Cinema? = runCatching { cinemaOnly(get("movie/$id/release_dates")) }.getOrNull()
 
     /** Clean hero artwork: textless poster, else the (text-free) backdrop; plus the logo. */
     suspend fun art(t: Title): Art = try {

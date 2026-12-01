@@ -7,6 +7,7 @@ const img = (p, s = "w500") => (p ? `https://image.tmdb.org/t/p/${s}${p}` : "");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ICON = {
+  cinema: '<svg viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v1a2 2 0 0 0 0 4v1a2 2 0 0 0 0 4v1a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-1a2 2 0 0 0 0-4v-1a2 2 0 0 0 0-4zM9 8v8h2V8zm4 0v8h2V8z"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m9.5 16.6-4.6-4.6-1.4 1.4 6 6 11-11-1.4-1.4z"/></svg>',
@@ -424,12 +425,12 @@ function rankSources(order, t) {
 }
 const continueWatching = () => Object.values(recent).sort((a, b) => b.at - a.at);
 
-function toast(msg) {
+function toast(msg, ms = 1800) {
   document.querySelector(".toast")?.remove();
   const d = document.createElement("div");
   d.className = "toast"; d.textContent = msg;
   (document.querySelector(".player") || document.body).appendChild(d);
-  setTimeout(() => d.remove(), 1800);
+  setTimeout(() => d.remove(), ms);
 }
 
 // ---------- Catalogue ----------
@@ -871,11 +872,30 @@ function myListView() {
   view.querySelectorAll(".seg button.chip").forEach((b) => (b.onclick = () => { sessionStorage.setItem("listTab", b.dataset.tab); myListView(); }));
 }
 
+/**
+ * A film still only in cinemas: no digital or disc release anywhere yet, so most copies online are filmed in a cinema.
+ * Returns { hd: "8 Dec" | null } for those, null otherwise (TMDB's release dates).
+ */
+function cinemaOnly(o) {
+  const all = (o?.release_dates?.results || []).flatMap((c) => c.release_dates || []);
+  const now = Date.now(), day = (r) => Date.parse(r.release_date);
+  const cinema = all.filter((r) => r.type === 2 || r.type === 3).map(day).filter((d) => d <= now);
+  if (!cinema.length || now - Math.min(...cinema) > 300 * 864e5) return null;   // not out yet, or out long ago
+  const home = all.filter((r) => r.type >= 4 && r.type <= 6).map(day);
+  if (home.some((d) => d <= now)) return null;
+  const next = home.length ? new Date(Math.min(...home)) : null;
+  return { hd: next ? next.toLocaleDateString(I.lang, { day: "numeric", month: "short" }) : null };
+}
+const cinemaNote = (c) => (c.hd ? I.f("Still in cinemas: this may be a cinema copy. HD from {1}.", c.hd) : I.t("Still in cinemas: this may be a cinema copy until the HD release."));
+const cinemaCache = {};
+
 async function details(kind, id) {
   const known = titles[`${kind}:${id}`];
   view.innerHTML = `<a class="back" href="javascript:history.back()">${ICON.back}</a>${known ? `<div class="dhead"><img class="bg" src="${img(known.backdrop || known.poster, "w1280")}" alt=""><div class="shade"></div></div>` : ""}${loading()}`;
-  const o = await tmdb(`${kind}/${id}`, { append_to_response: "credits,similar,images", include_image_language: `${I.lang},en,null` });
+  const o = await tmdb(`${kind}/${id}`, { append_to_response: `credits,similar,images${kind === "movie" ? ",release_dates" : ""}`, include_image_language: `${I.lang},en,null` });
   const t = parse(o, kind);
+  const cin = kind === "movie" ? cinemaOnly(o) : null;
+  cinemaCache[id] = cin;
   const logos = o.images?.logos || [];
   const logo = (logos.find((l) => l.iso_639_1 === I.lang) || logos.find((l) => l.iso_639_1 === "en") || logos[0])?.file_path;
   const runtime = o.runtime || o.episode_run_time?.[0];
@@ -894,6 +914,7 @@ async function details(kind, id) {
       ${logo ? `<img class="logo" src="${img(logo, "w500")}" alt="">` : `<h3>${esc(t.name)}</h3>`}</div>
     <div class="dbody">
       <div class="meta">${esc(meta)}</div>
+      ${cin ? `<div class="cinema">${ICON.cinema}<span>${esc(cinemaNote(cin))}</span></div>` : ""}
       <div class="btns"><a class="btn white wide" href="${playTarget(t)}">${ICON.play}${label}</a></div>
       <div class="acts">
         <button class="act ${inList(t) ? "on" : ""}" data-list="${key(t)}">${inList(t) ? ICON.check : ICON.plus}<span>${I.t("My List")}</span></button>
@@ -1081,6 +1102,13 @@ async function player(kind, id, s, e) {
     <div class="stage" id="stage"></div>
     <div class="pfoot" id="pfoot"></div></div>`;
   document.getElementById("pclose").onclick = () => { closePlayer(); history.length > 1 ? history.back() : (location.hash = "#/"); };
+  // Still in cinemas: say so once it starts, so a cinema-filmed copy isn't a surprise.
+  if (kind === "movie") (async () => {
+    const c = id in cinemaCache ? cinemaCache[id] : cinemaOnly(await tmdb(`movie/${id}/release_dates`).catch(() => null));
+    if (!c) return;
+    for (let i = 0; i < 40 && P === me && !(me.video && me.video.currentTime > 0.5); i++) await new Promise((r) => setTimeout(r, 1000));
+    if (P === me) toast(cinemaNote(c), 6000);
+  })();
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: kind === "tv" ? `${t.name} · S${s} E${e}` : t.name, artist: "Movio",
       artwork: t.poster ? [{ src: img(t.poster, "w342"), sizes: "342x513", type: "image/jpeg" }] : [] });

@@ -489,6 +489,7 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
                     else Text(t.name, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, color = Color.White, style = jakarta())
                     Spacer(Modifier.height(10.dp))
                     Meta(t, d?.runtime?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" })
+                    d?.cinema?.let { Spacer(Modifier.height(12.dp)); CinemaNote(it) }
                 }
             }
         }

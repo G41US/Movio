@@ -501,3 +501,20 @@ fun Label(text: String) {
 @Suppress("unused")
 @Composable
 fun BoxScope.Scrim() = Box(Modifier.matchParentSize().background(Ink.copy(alpha = .6f)))
+
+
+fun cinemaNote(c: Cinema) = if (c.hd != null) tf("Still in cinemas: this may be a cinema copy. HD from {1}.", c.hd) else t("Still in cinemas: this may be a cinema copy until the HD release.")
+
+/** "Still in cinemas" note on a film's page. */
+@Composable
+fun CinemaNote(c: Cinema, modifier: Modifier = Modifier) {
+    Row(
+        modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x1FFFB020))
+            .border(1.dp, Color(0x47FFB020), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(painterResource(R.drawable.ic_ticket), null, tint = Color(0xFFFFD27A), modifier = Modifier.padding(top = 1.dp).size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(cinemaNote(c), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFFD27A), style = jakarta())
+    }
+}

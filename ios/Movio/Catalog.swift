@@ -28,6 +28,16 @@ struct Details {
     let cast: [Person]
     let similar: [Title]
     let logo: String?
+    /// Set for a film still only in cinemas (copies online are likely filmed in a cinema).
+    var cinema: Cinema? = nil
+}
+
+/// A film still only in cinemas; `hd` is when it comes out digitally ("8 Dec"), if known.
+struct Cinema { let hd: String? }
+
+func cinemaNote(_ c: Cinema) -> String {
+    if let hd = c.hd { return I18n.f("Still in cinemas: this may be a cinema copy. HD from {1}.", hd) }
+    return I18n.t("Still in cinemas: this may be a cinema copy until the HD release.")
 }
 
 /// A person and everything they've been in.
@@ -264,7 +274,7 @@ enum TMDB {
     }
 
     static func details(_ t: Title) async throws -> Details {
-        let o = try await get("\(t.kind.rawValue)/\(t.id)", ["append_to_response": "credits,similar,images", "include_image_language": "\(I18n.lang),en,null"])
+        let o = try await get("\(t.kind.rawValue)/\(t.id)", ["append_to_response": "credits,similar,images" + (t.kind == .movie ? ",release_dates" : ""), "include_image_language": "\(I18n.lang),en,null"])
         let title = parse(o, t.kind) ?? t
         let runtime = (o["runtime"] as? Int) ?? ((o["episode_run_time"] as? [Int])?.first)
         let genres = ((o["genres"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
@@ -280,8 +290,27 @@ enum TMDB {
         let logos = ((o["images"] as? [String: Any])?["logos"] as? [[String: Any]]) ?? []
         let logo = (logos.first { ($0["iso_639_1"] as? String) == I18n.lang } ?? logos.first { ($0["iso_639_1"] as? String) == "en" } ?? logos.first)?["file_path"] as? String
         return Details(title: title, tagline: o["tagline"] as? String ?? "", runtime: runtime, genres: genres,
-                       seasons: seasons, cast: Array(cast), similar: similar, logo: logo)
+                       seasons: seasons, cast: Array(cast), similar: similar, logo: logo,
+                       cinema: t.kind == .movie ? cinemaOnly(o["release_dates"] as? [String: Any]) : nil)
     }
+
+    /// No digital or disc release anywhere yet, but in cinemas (within the last ~10 months): most copies online are filmed in a cinema.
+    static func cinemaOnly(_ rd: [String: Any]?) -> Cinema? {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+        let all = ((rd?["results"] as? [[String: Any]]) ?? []).flatMap { ($0["release_dates"] as? [[String: Any]]) ?? [] }
+            .compactMap { r -> (Int, Date)? in
+                guard let ty = r["type"] as? Int, let d = (r["release_date"] as? String).flatMap({ f.date(from: String($0.prefix(10))) }) else { return nil }
+                return (ty, d)
+            }
+        let now = Date()
+        let cinema = all.filter { $0.0 == 2 || $0.0 == 3 }.map(\.1).filter { $0 <= now }
+        guard let first = cinema.min(), now.timeIntervalSince(first) < 300 * 86400 else { return nil }
+        let home = all.filter { (4...6).contains($0.0) }.map(\.1)
+        if home.contains(where: { $0 <= now }) { return nil }
+        let out = DateFormatter(); out.dateFormat = "d MMM"; out.locale = Locale(identifier: I18n.lang)
+        return Cinema(hd: home.min().map { out.string(from: $0) })
+    }
+    static func cinema(_ id: Int) async -> Cinema? { cinemaOnly(try? await get("movie/\(id)/release_dates")) }
 
     static func person(_ id: Int) async throws -> PersonDetails {
         let o = try await get("person/\(id)", ["append_to_response": "combined_credits"])

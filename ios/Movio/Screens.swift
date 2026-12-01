@@ -411,6 +411,17 @@ struct DetailsView: View {
 
                 VStack(alignment: .leading, spacing: 14) {
                     Text(meta).font(jakarta(13, .semibold)).foregroundStyle(Color.soft)
+                    if let c = d?.cinema {
+                        // Still in cinemas: copies online are likely filmed in a cinema.
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "ticket.fill").font(.system(size: 15))
+                            Text(cinemaNote(c)).font(jakarta(13, .semibold)).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(Color(red: 1, green: 0.82, blue: 0.48))
+                        .padding(.horizontal, 14).padding(.vertical, 11)
+                        .background(Color(red: 1, green: 0.69, blue: 0.13).opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(red: 1, green: 0.69, blue: 0.13).opacity(0.28)))
+                    }
                     HStack(spacing: 10) {
                         Button { play() } label: {
                             Label(playLabel, systemImage: "play.fill").font(jakarta(16, .bold)).foregroundStyle(Color.ink)

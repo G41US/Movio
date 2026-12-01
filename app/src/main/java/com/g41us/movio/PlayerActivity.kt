@@ -805,9 +805,16 @@ class PlayerActivity : ComponentActivity() {
     private var lastHeaders: Map<String, String> = emptyMap()
 
     /** Short clips from a page are ads; anything real takes the screen and the page is shut down. */
+    private var cinemaTold = false
+
     private fun onReady() {
         val s = trying ?: return
         if (phase == Phase.NATIVE) return
+        // Still in cinemas: say so once it starts, so a cinema-filmed copy isn't a surprise.
+        if (kind == Kind.MOVIE && !cinemaTold && offlineId == null) {
+            cinemaTold = true
+            lifecycleScope.launch { Tmdb.cinema(id)?.let { Toast.makeText(this@PlayerActivity, cinemaNote(it), Toast.LENGTH_LONG).show() } }
+        }
         val d = exo.duration
         if (offlineId != null) { phase = Phase.NATIVE; playerView.visibility = View.VISIBLE; store.position(posKey())?.let { (p, _) -> if (p > 30_000) exo.seekTo(p) }; exo.play(); return }
         val wrong = (!source.direct && d != C.TIME_UNSET && d in 1 until 150_000) ||

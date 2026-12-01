@@ -39,6 +39,8 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     @Published var countdown: Int?
     @Published var syncStatus = "Waiting for the film"
     @Published var fit = SubFit()
+    @Published var notice: String?
+    private var cinemaTold = false
     let offline: DownloadItem?
     let nowPlaying = NowPlaying()
 
@@ -264,6 +266,14 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
 
     private func ready(_ item: AVPlayerItem) {
+        // Still in cinemas: say so once it starts, so a cinema-filmed copy isn't a surprise.
+        if title.kind == .movie && !cinemaTold && offline == nil {
+            cinemaTold = true
+            Task { if let c = await TMDB.cinema(title.id) {
+                notice = cinemaNote(c)
+                try? await Task.sleep(nanoseconds: 6_000_000_000); notice = nil
+            } }
+        }
         if let r = resumeAt { resumeAt = nil; player.seek(to: CMTime(seconds: r, preferredTimescale: 600)); player.play(); phase = .playing; return }
         guard phase == .finding, let t = trying else { return }
         let d = item.duration.seconds
@@ -816,6 +826,13 @@ struct PlayerScreen: View {
                 skipAndNext
             }
             if let p = m.party, m.phase == .playing { PartyOverlay(m: m, p: p, controls: controls) }
+            if let n = m.notice {
+                VStack {
+                    Text(n).font(jakarta(13.5, .semibold)).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Color.black.opacity(0.75), in: Capsule()).padding(.top, 70).padding(.horizontal, 30)
+                    Spacer()
+                }.transition(.opacity).allowsHitTesting(false)
+            }
             if m.phase == .finding { findingView }
             if m.phase == .web { webBar }
             if m.phase == .failed { failedView }
