@@ -750,9 +750,9 @@ class PlayerActivity : ComponentActivity() {
         webView.dispatchTouchEvent(MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0))
     }
 
-    private fun showWeb(reload0: Boolean) {
+    private fun showWeb(reload: Boolean) {
         // The page was kept off its video server while Movio's player tried it: it needs a fresh start to play.
-        val reload = reload0 || caughtHost != null
+        val reload = reload || caughtHost != null
         caughtHost = null
         if (phase == Phase.NATIVE) savePosition()
         exo.pause()
