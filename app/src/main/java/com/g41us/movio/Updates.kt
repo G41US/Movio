@@ -117,11 +117,13 @@ object Updates {
             var done = offset
             var lastBytes = done
             var lastTime = android.os.SystemClock.elapsedRealtime()
+            val startedAt = lastTime
+            val startedBytes = done
             var shownPct = -2
             var shownTime = lastTime
             onProgress(UpdateProgress(if (total > 0) (done * 100 / total).toInt() else -1, 0L, -1L))
             conn.inputStream.buffered().use { input ->
-                part.outputStream().buffered().use { output ->
+                java.io.FileOutputStream(part, append = offset > 0L && code == HttpURLConnection.HTTP_PARTIAL).buffered().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buffer)
@@ -133,8 +135,8 @@ object Updates {
                         val speed = ((done - lastBytes) * 1000L / elapsed).coerceAtLeast(0L)
                         val pct = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else -1
                         if (pct != shownPct || now - shownTime >= 500L) {
-                            val average = if (now > lastTime) (done * 1000L / (now - lastTime)).coerceAtLeast(0L) else speed
-                            val remaining = if (total > done && average > 0) (total - done) / average else -1L
+                            val average = if (now > startedAt) ((done - startedBytes) * 1000L / (now - startedAt)).coerceAtLeast(0L) else speed
+                            val remaining = if (total > done && speed > 0) (total - done) / speed else -1L
                             onProgress(UpdateProgress(pct, speed, remaining))
                             shownPct = pct
                             shownTime = now
