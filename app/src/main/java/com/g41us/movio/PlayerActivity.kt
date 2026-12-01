@@ -940,7 +940,7 @@ class PlayerActivity : ComponentActivity() {
     /** Streams the page itself loads for Movio's player (servers that refuse everyone but the page). */
     private var viaPage = false
     private var pageError = ""
-    private var sentHeaders = 
+    private var sentHeaders = ""
     private val pageWaits = java.util.concurrent.ConcurrentHashMap<String, (Int, ByteArray?) -> Unit>()
     private val pageIds = java.util.concurrent.atomic.AtomicLong()
 
