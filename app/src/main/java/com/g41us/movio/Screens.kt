@@ -737,6 +737,13 @@ fun ForceUpdate(state: UpdateState, onUpdate: () -> Unit) {
             PrimaryButton(label, R.drawable.ic_download, Modifier.focusRequester(focus)) {
                 if (state !is UpdateState.Checking && state !is UpdateState.Downloading) onUpdate()
             }
+            if (state is UpdateState.Downloading) {
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.Text(
+                    updateTransferDetails(state), fontSize = 13.sp, color = Muted, style = jakarta(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
             if (state is UpdateState.Failed) {
                 Spacer(Modifier.height(12.dp))
                 androidx.compose.material3.Text(t(state.message), fontSize = 13.sp, color = Muted, style = jakarta(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -745,11 +752,25 @@ fun ForceUpdate(state: UpdateState, onUpdate: () -> Unit) {
     }
 }
 
+private fun updateTransferDetails(state: UpdateState.Downloading): String {
+    val speed = when {
+        state.bytesPerSecond >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB/s", state.bytesPerSecond / 1_048_576.0)
+        state.bytesPerSecond > 0L -> String.format(java.util.Locale.US, "%.0f KB/s", state.bytesPerSecond / 1024.0)
+        else -> "Measuring speed…"
+    }
+    val eta = when {
+        state.secondsRemaining < 0L -> "Calculating time…"
+        state.secondsRemaining >= 60L -> "${state.secondsRemaining / 60}m ${state.secondsRemaining % 60}s left"
+        else -> "${state.secondsRemaining}s left"
+    }
+    return "$speed · $eta"
+}
+
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data object UpToDate : UpdateState
-    data class Downloading(val version: String, val pct: Int) : UpdateState
+    data class Downloading(val version: String, val pct: Int, val bytesPerSecond: Long = 0L, val secondsRemaining: Long = -1L) : UpdateState
     data class Ready(val version: String) : UpdateState
     data class Failed(val message: String) : UpdateState
 }
@@ -792,6 +813,10 @@ fun SettingsScreen(version: String, update: UpdateState, blocked: Int, store: St
                     },
                     fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White, style = jakarta(),
                 )
+                if (update is UpdateState.Downloading) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(updateTransferDetails(update), fontSize = 12.sp, color = Muted, style = jakarta())
+                }
                 if (update is UpdateState.Downloading || update is UpdateState.Checking) {
                     Spacer(Modifier.height(14.dp))
                     val pct = (update as? UpdateState.Downloading)?.pct ?: -1
