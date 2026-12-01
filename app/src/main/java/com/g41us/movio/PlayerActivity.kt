@@ -261,7 +261,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, if (viaChrome) "start (chrome engine)" else "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -276,6 +276,7 @@ class PlayerActivity : ComponentActivity() {
         intent.getStringExtra("party")?.takeIf { it.length == 4 }?.let { startParty(it, intent.getBooleanExtra("host", false)) }
         // Movio's player shares the page's cookies, both ways, like the page's own player would.
         if (java.net.CookieHandler.getDefault() !is WebCookies) java.net.CookieHandler.setDefault(WebCookies())
+        Net.prepare(this)
         val root = FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) }
         webView = WebView(this)
         playerView = PlayerView(this).apply {
@@ -800,7 +801,17 @@ class PlayerActivity : ComponentActivity() {
             ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }?.takeIf { it.scheme != null && it.host != null }
             ?.let { headers["Origin"] = "${it.scheme}://${it.host}" }
         val ua = headers.remove("User-Agent") ?: headers.remove("user-agent") ?: webView.settings.userAgentString
-        val http = DefaultHttpDataSource.Factory()
+        // Streams caught from a page go through Chrome's own network engine (as the page itself would), with its cookies:
+        // video servers behind Cloudflare refuse players that don't connect like a browser.
+        val cronet = if (source.name !in Source.HELPED && !source.direct) Net.cronet(this) else null
+        viaChrome = cronet != null
+        val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
+            CookieManager.getInstance().getCookie(s.url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+            androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, java.util.concurrent.Executors.newFixedThreadPool(4))
+                .setUserAgent(ua)
+                .setDefaultRequestProperties(headers)
+                .setConnectionTimeoutMs(15_000).setReadTimeoutMs(20_000)
+        } else DefaultHttpDataSource.Factory()
             .setUserAgent(ua)
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
@@ -914,6 +925,7 @@ class PlayerActivity : ComponentActivity() {
         if (candidates.any { it.url !in rejected }) tryNext()
     }
     private var refusals = 0
+    private var viaChrome = false
 
     /** Near the end of an episode: get the next one's subtitles, intro times and episode list ready. */
     private var preparedNext = ""

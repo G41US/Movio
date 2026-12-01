@@ -79,6 +79,9 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.8.0")
     implementation("androidx.media3:media3-database:1.8.0")
     implementation("androidx.media3:media3-datasource:1.8.0")
+    // Chrome's network engine (from Google Play services) for streams caught from a page: connects exactly like the browser.
+    implementation("androidx.media3:media3-datasource-cronet:1.8.0")
+    implementation("com.google.android.gms:play-services-cronet:18.1.0")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
