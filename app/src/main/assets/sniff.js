@@ -84,7 +84,7 @@
     if (!B || location.origin !== d.origin) return;
     var seen = window.__mseen && window.__mseen[d.url];
     if (seen) { send(d.id, 200, new TextEncoder().encode(seen)); return; }
-    // With the page's cookies, as its own player sends them (the server refuses requests without).
+    // With the page's cookies for the video server, as the page's own player sends them.
     of.call(window, d.url, { credentials: 'include' }).then(function (r) {
       return r.arrayBuffer().then(function (b) { send(d.id, r.status, new Uint8Array(b)); });
     }).catch(function (err) {
