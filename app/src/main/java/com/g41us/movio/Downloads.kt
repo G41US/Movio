@@ -122,20 +122,23 @@ object Downloads {
 
     /** Downloads you stopped: a season still being queued skips them, and one still being found doesn't start. */
     private val cancelled = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Being found or set up (not yet in the download list): Stop has to reach these too. */
+    private val pending = java.util.Collections.synchronizedSet(HashSet<String>())
     /** Stopped after [since]? */
     private fun stopped(id: String, since: Long) = (cancelled[id] ?: Long.MIN_VALUE) > since
     private val stoppedSeasons = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** True while this title/episode is being found or downloaded (not finished). */
-    fun busy(context: Context, id: String) = id in queued || find(context, id)?.state.let { it != null && it != Download.STATE_COMPLETED && it != Download.STATE_FAILED && it != Download.STATE_REMOVING }
+    fun busy(context: Context, id: String) = id in queued || id in pending || find(context, id)?.state.let { it != null && it != Download.STATE_COMPLETED && it != Download.STATE_FAILED && it != Download.STATE_REMOVING }
 
     /** Stop a season download: what's still coming is dropped; finished episodes stay. */
     fun cancelSeason(context: Context, t: Title, season: Int) {
         stoppedSeasons.add("${t.key}:$season")
         all(context).filter { it.request.id.startsWith("${t.key}:$season:") && it.state != Download.STATE_COMPLETED }.forEach { remove(context, it.request.id) }
-        queued.filter { it.startsWith("${t.key}:$season:") }.forEach { cancelled[it] = System.nanoTime() }
+        (queued.toList() + pending.toList()).filter { it.startsWith("${t.key}:$season:") }.forEach { cancelled[it] = System.nanoTime() }
     }
     fun seasonBusy(context: Context, t: Title, season: Int) = "${t.key}:$season" in seasonsRunning ||
+        (queued.toList() + pending.toList()).any { it.startsWith("${t.key}:$season:") && !stopped(it, Long.MIN_VALUE) } ||
         all(context).any { it.request.id.startsWith("${t.key}:$season:") && it.state != Download.STATE_COMPLETED && it.state != Download.STATE_FAILED && it.state != Download.STATE_REMOVING }
     private val seasonsRunning = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -143,11 +146,14 @@ object Downloads {
      * Starts downloading [url] (HLS or MP4) at up to 720p, with an English subtitle when one is known.
      * Calls back with an error message, or null once the download is queued.
      */
-    fun start(context: Context, info: DownloadInfo, url: String, hls: Boolean, subtitleUrl: String?, done: (String?) -> Unit) {
+    fun start(context: Context, info: DownloadInfo, url: String, hls: Boolean, subtitleUrl: String?, onDone: (String?) -> Unit) {
         val app = context.applicationContext
         manager(app)
         val id = idFor(info.title, info.season, info.episode)
+        if (id !in queued) cancelled.remove(id)   // started from the player: a fresh start
         val began = System.nanoTime()
+        pending.add(id)
+        val done = { e: String? -> pending.remove(id); onDone(e) }
         url.toUri().host?.let { hostHeaders[it] = info.headers }
         io.execute {
             val sub = subtitleUrl?.let { saveSubtitle(app, id, it, info.headers) }
@@ -191,6 +197,7 @@ object Downloads {
         val have = find(app, id)
         if (have != null && have.state != Download.STATE_FAILED) { done(null); return }
         if (!queued.add(id)) { done(null); return }
+        cancelled.remove(id)
         val began = System.nanoTime()
         bg.launch {
             try {
