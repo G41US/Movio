@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -334,8 +337,10 @@ fun RankedCard(rank: Int, t: Title, onClick: () -> Unit) {
 }
 
 @Composable
-fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onClick: () -> Unit) {
+fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
     val tv = LocalWide.current
+    var asking by remember { mutableStateOf(false) }
+    if (asking && onRemove != null) RemoveDialog(p.title.name, { asking = false }) { asking = false; onRemove() }
     if (!tv) {
         Column(Modifier.width(220.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).tappableCard(RoundedCornerShape(14.dp), onClick).clip(RoundedCornerShape(14.dp)).background(Panel).border(1.dp, Edge, RoundedCornerShape(14.dp))) {
@@ -351,6 +356,8 @@ fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onC
                 if (progress != null && progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f))) {
                     Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Brand))
                 }
+                // Take it off Continue watching.
+                if (onRemove != null) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { GlassIcon(R.drawable.ic_close, size = 28.dp) { asking = true } }
             }
             Spacer(Modifier.height(8.dp))
             Text(p.title.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Soft, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -362,7 +369,14 @@ fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onC
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.width(264.dp)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { focused = it.hasFocus }.tappableCard(shape, onClick).clip(shape).background(Panel),
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { focused = it.hasFocus }
+                // Remote: hold OK to take it off Continue watching.
+                .onPreviewKeyEvent { e ->
+                    val ok = e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                    if (onRemove != null && ok && e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN && e.nativeKeyEvent.repeatCount == 8) { asking = true; true }
+                    else ok && e.nativeKeyEvent.repeatCount > 0
+                }
+                .tappableCard(shape, onClick).clip(shape).background(Panel),
         ) {
             NetImage(Tmdb.img(p.title.backdrop ?: p.title.poster, "w500"), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.6f to Color.Transparent, 1f to Ink.copy(alpha = .6f))))
@@ -381,7 +395,27 @@ fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onC
         val left = leftMs?.let { ms -> val m = (ms / 60_000).toInt().coerceAtLeast(1); if (m >= 60) "${m / 60}h ${m % 60}m left" else "${m}m left" }
         val sub = listOfNotNull(if (p.title.kind == Kind.TV) "S${p.season} · E${p.episode}" else null, left).joinToString("  ·  ")
         if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Muted, style = jakarta(), maxLines = 1)
+        if (focused && onRemove != null) Text(t("Hold OK to remove"), fontSize = 11.sp, color = Muted.copy(alpha = .8f), style = jakarta(), maxLines = 1)
     }
+}
+
+/** "Remove … from Continue watching?" */
+@Composable
+fun RemoveDialog(name: String, onDismiss: () -> Unit, onRemove: () -> Unit) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.widthIn(max = 380.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF15161D)).padding(22.dp)) {
+            Text(t("Remove from Continue watching?"), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
+            Spacer(Modifier.height(6.dp))
+            Text(name, fontSize = 14.sp, color = Soft, style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton("Remove", R.drawable.ic_close, Modifier.focusRequester(focus)) { onRemove() }
+                GhostButton("Cancel", null) { onDismiss() }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { kotlinx.coroutines.delay(150); focus.requestFocus() } }
 }
 
 // ---------- Hero ----------

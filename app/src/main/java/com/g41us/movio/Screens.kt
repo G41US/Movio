@@ -169,7 +169,7 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
                         items(store.continueWatching, key = { it.title.key }) { p ->
                             val pos = store.position(store.posKey(p.title, p.season, p.episode))
                             // a < 0 means that episode was finished: no "time left", it'll play on from the next one.
-                            ContinueCard(p, pos?.let { (a, b) -> if (b > 0 && a >= 0) a.toFloat() / b else null }, pos?.let { (a, b) -> (b - a).takeIf { b > 0 && a >= 0 && it > 0 } }) { onOpen(p.title); onPlay(p.title) }  // leaving the player lands on its page, not Home
+                            ContinueCard(p, pos?.let { (a, b) -> if (b > 0 && a >= 0) a.toFloat() / b else null }, pos?.let { (a, b) -> (b - a).takeIf { b > 0 && a >= 0 && it > 0 } }, onRemove = { store.finished(p.title) }) { onOpen(p.title); onPlay(p.title) }  // leaving the player lands on its page, not Home
                         }
                     }
                 }
@@ -517,7 +517,7 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
                             GhostButton(if (isLiked) "Liked" else "Like", if (isLiked) R.drawable.ic_heart_fill else R.drawable.ic_heart) { like() }
                             if (d.trailer != null) GhostButton("Trailer", R.drawable.ic_trailer) { onTrailer(d.trailer) }
                             GhostButton("Together", R.drawable.ic_people) { together = true }
-                            if (t.kind == Kind.MOVIE) { val dl = dlState(t, 1, 1); GhostButton(dlLabel(dl), if (dl == DL.DONE) R.drawable.ic_check else R.drawable.ic_download) { download(ctx, t, 1, 1) } }
+                            if (t.kind == Kind.MOVIE) { val dl = dlState(t, 1, 1); GhostButton(dlLabel(dl), if (dl == DL.DONE) R.drawable.ic_check else if (dl == DL.RUNNING) R.drawable.ic_close else R.drawable.ic_download) { download(ctx, t, 1, 1, dl) } }
                         } else {
                             PrimaryButton(label, R.drawable.ic_play_fill, Modifier.fillMaxWidth().tvFirstFocus(t.key)) {
                                 onPlay(t, last?.season ?: 1, last?.episode ?: 1)
@@ -530,7 +530,7 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
                                 ActionTile(R.drawable.ic_share, "Share", false, Color.White) { shareTitle(ctx, t) }
                                 if (d.trailer != null) ActionTile(R.drawable.ic_trailer, "Trailer", false, Color.White) { onTrailer(d.trailer) }
                                 ActionTile(R.drawable.ic_people, "Together", false, Color.White) { together = true }
-                                if (t.kind == Kind.MOVIE) { val dl = dlState(t, 1, 1); ActionTile(if (dl == DL.DONE) R.drawable.ic_check else R.drawable.ic_download, dlLabel(dl), dl != DL.NONE, Color.White) { download(ctx, t, 1, 1) } }
+                                if (t.kind == Kind.MOVIE) { val dl = dlState(t, 1, 1); ActionTile(if (dl == DL.DONE) R.drawable.ic_check else if (dl == DL.RUNNING) R.drawable.ic_close else R.drawable.ic_download, dlLabel(dl), dl != DL.NONE, Color.White) { download(ctx, t, 1, 1, dl) } }
                             }
                         }
                         if (d.genres.isNotEmpty()) {
@@ -560,9 +560,18 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
                         // Season: a dropdown; the download button next to it is always for the season shown.
                         Row(Modifier.padding(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             SeasonPicker(d.seasons, season) { season = it }
-                            DownloadPill(tf("Download season {1}", season)) {
+                            // While the season is downloading the same button stops it.
+                            var seasonBusy by remember(season) { mutableStateOf(false) }
+                            LaunchedEffect(season) { while (true) { seasonBusy = Downloads.seasonBusy(ctx, t, season); kotlinx.coroutines.delay(1500) } }
+                            DownloadPill(if (seasonBusy) tf("Stop downloading season {1}", season) else tf("Download season {1}", season), if (seasonBusy) R.drawable.ic_close else R.drawable.ic_download) {
                                 val eps = d.seasons.firstOrNull { it.number == season }?.episodeCount ?: 0
                                 val n = season
+                                if (seasonBusy) {
+                                    Downloads.cancelSeason(ctx, t, n); seasonBusy = false
+                                    android.widget.Toast.makeText(ctx, tf("Stopped downloading season {1}", n), android.widget.Toast.LENGTH_SHORT).show()
+                                    return@DownloadPill
+                                }
+                                seasonBusy = true
                                 scope.launch {
                                     val list = runCatching { Tmdb.episodes(t.id, n).map { it.number } }.getOrNull() ?: (1..eps).toList()
                                     Downloads.fetchSeason(ctx, t, n, list)
@@ -621,9 +630,11 @@ private fun EpisodeList(show: Title, season: Int, last: Progress?, onPlay: (Int)
                     val dl = dlState(show, season, e.number)
                     var dlFocus by remember { mutableStateOf(false) }
                     Box(Modifier.align(Alignment.CenterVertically).padding(horizontal = 8.dp).size(44.dp).onFocusChanged { dlFocus = it.isFocused }.clip(RoundedCornerShape(50))
-                        .background(if (dlFocus) Color.White else Color.Transparent).clickable { download(ctx, show, season, e.number) },
+                        .background(if (dlFocus) Color.White else Color.Transparent).clickable { download(ctx, show, season, e.number, dl) },
                         contentAlignment = Alignment.Center) {
-                        Icon(painterResource(if (dl == DL.DONE) R.drawable.ic_check else R.drawable.ic_download), t("Download"),
+                        // Downloading: a ring with × (tap to stop).
+                        if (dl == DL.RUNNING) androidx.compose.material3.CircularProgressIndicator(Modifier.size(30.dp), color = if (dlFocus) Ink else Violet, strokeWidth = 2.dp, trackColor = Color.White.copy(alpha = .15f))
+                        Icon(painterResource(if (dl == DL.DONE) R.drawable.ic_check else if (dl == DL.RUNNING) R.drawable.ic_close else R.drawable.ic_download), t(if (dl == DL.RUNNING) "Stop download" else "Download"),
                             tint = if (dlFocus) Ink else if (dl == DL.DONE) Violet else Color.White.copy(alpha = if (dl == DL.RUNNING) .4f else .85f), modifier = Modifier.size(20.dp))
                     }
                 }
@@ -677,10 +688,10 @@ fun SeasonPicker(seasons: List<Season>, season: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
-fun DownloadPill(label: String, onClick: () -> Unit) {
+fun DownloadPill(label: String, icon: Int = R.drawable.ic_download, onClick: () -> Unit) {
     Row(Modifier.clip(RoundedCornerShape(50)).background(Glass).border(1.dp, Edge, RoundedCornerShape(50)).focusGlow(RoundedCornerShape(50))
         .clickable(onClick = onClick).padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_download), null, tint = Color.White, modifier = Modifier.size(17.dp))
+        Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(7.dp))
         Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, style = jakarta())
     }
@@ -693,20 +704,27 @@ fun dlState(t: Title, season: Int, episode: Int): DL {
     var st by remember(t.key, season, episode) { mutableStateOf(DL.NONE) }
     LaunchedEffect(t.key, season, episode) {
         while (true) {
-            st = when (Downloads.find(ctx, Downloads.idFor(t, season, episode))?.state) {
+            val id = Downloads.idFor(t, season, episode)
+            st = when (Downloads.find(ctx, id)?.state) {
                 androidx.media3.exoplayer.offline.Download.STATE_COMPLETED -> DL.DONE
-                null, androidx.media3.exoplayer.offline.Download.STATE_FAILED -> DL.NONE
+                null, androidx.media3.exoplayer.offline.Download.STATE_FAILED, androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> if (Downloads.busy(ctx, id)) DL.RUNNING else DL.NONE
                 else -> DL.RUNNING
             }
-            kotlinx.coroutines.delay(2000)
+            kotlinx.coroutines.delay(1000)
         }
     }
     return st
 }
 
-fun dlLabel(d: DL) = when (d) { DL.DONE -> "Downloaded"; DL.RUNNING -> "Downloading"; DL.NONE -> "Download" }
+fun dlLabel(d: DL) = when (d) { DL.DONE -> "Downloaded"; DL.RUNNING -> "Stop download"; DL.NONE -> "Download" }
 
-fun download(ctx: android.content.Context, t: Title, season: Int, episode: Int) {
+/** Download it, or stop it if it's already downloading. */
+fun download(ctx: android.content.Context, t: Title, season: Int, episode: Int, now: DL = DL.NONE) {
+    if (now == DL.RUNNING) {
+        Downloads.remove(ctx, Downloads.idFor(t, season, episode))
+        android.widget.Toast.makeText(ctx, t("Download stopped"), android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
     Downloads.fetch(ctx, t, season, episode) { err ->
         android.widget.Toast.makeText(ctx, t(err ?: "Downloading — see Downloads"), android.widget.Toast.LENGTH_SHORT).show()
     }

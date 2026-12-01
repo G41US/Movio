@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,7 +142,16 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
     LaunchedEffect(stack.size) { if (stack.isNotEmpty()) Boot.ready = true }
     // Every new version is required: if one is out, Movio waits on the update screen until it's installed.
     var required by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    // Checked at launch and every time Movio comes back to the front (it may have sat in the background for days).
+    var resumes by remember { mutableIntStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(resumes) {
+        if (required != null) return@LaunchedEffect
         required = try { withContext(Dispatchers.IO) { Updates.latest() }?.versionName } catch (_: Exception) { null }
     }
     // No internet at launch: go straight to Downloads.

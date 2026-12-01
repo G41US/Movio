@@ -114,9 +114,28 @@ object Downloads {
     fun idFor(t: Title, s: Int, e: Int) = if (t.kind == Kind.TV) "${t.key}:$s:$e" else t.key
 
     fun remove(context: Context, id: String) {
-        DownloadService.sendRemoveDownload(context, MovioDownloadService::class.java, id, false)
+        cancelled.add(id)
+        runCatching { manager(context).removeDownload(id) }   // straight away, even if the download service isn't running
+        runCatching { DownloadService.sendRemoveDownload(context, MovioDownloadService::class.java, id, false) }
         File(context.filesDir, "subs/${id.replace(':', '_')}.vtt").delete()
     }
+
+    /** Downloads you stopped: a season still being queued skips them, and one still being found doesn't start. */
+    private val cancelled = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val stoppedSeasons = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** True while this title/episode is being found or downloaded (not finished). */
+    fun busy(context: Context, id: String) = id in queued || find(context, id)?.state.let { it != null && it != Download.STATE_COMPLETED && it != Download.STATE_FAILED && it != Download.STATE_REMOVING }
+
+    /** Stop a season download: what's still coming is dropped; finished episodes stay. */
+    fun cancelSeason(context: Context, t: Title, season: Int) {
+        stoppedSeasons.add("${t.key}:$season")
+        all(context).filter { it.request.id.startsWith("${t.key}:$season:") && it.state != Download.STATE_COMPLETED }.forEach { remove(context, it.request.id) }
+        queued.filter { it.startsWith("${t.key}:$season:") }.forEach { cancelled.add(it) }
+    }
+    fun seasonBusy(context: Context, t: Title, season: Int) = "${t.key}:$season" in seasonsRunning ||
+        all(context).any { it.request.id.startsWith("${t.key}:$season:") && it.state != Download.STATE_COMPLETED && it.state != Download.STATE_FAILED && it.state != Download.STATE_REMOVING }
+    private val seasonsRunning = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /**
      * Starts downloading [url] (HLS or MP4) at up to 720p, with an English subtitle when one is known.
@@ -167,14 +186,16 @@ object Downloads {
         val have = find(app, id)
         if (have != null && have.state != Download.STATE_FAILED) { done(null); return }
         if (!queued.add(id)) { done(null); return }
+        cancelled.remove(id)
         bg.launch {
             try {
                 val p = listOf(Sources.first(t.kind, t.year), Sources.second(t.kind, t.year), "Mist").firstNotNullOfOrNull { Source.viaHelper(it, t.kind, t.id, season, episode) }
                 if (p == null) { post(app) { done("Couldn't find this one to download. Try again later.") }; return@launch }
                 val subs = p.subtitles + runCatching { Subtitles.find(t.kind, t.id, season, episode) }.getOrDefault(emptyList())
                 val sub = subs.firstOrNull { it.lang == I18n.subLang } ?: subs.firstOrNull { it.lang == "en" }
+                if (id in cancelled) return@launch   // stopped while it was being found
                 notificationChannel(app)
-                post(app) { start(app, DownloadInfo(t, season, episode, p.headers, null), p.url, true, sub?.url, done) }
+                post(app) { if (id !in cancelled) start(app, DownloadInfo(t, season, episode, p.headers, null), p.url, true, sub?.url, done) }
             } finally { queued.remove(id) }
         }
     }
@@ -182,7 +203,12 @@ object Downloads {
     /** Every episode of a season, one after another. */
     fun fetchSeason(context: Context, t: Title, season: Int, episodes: List<Int>) {
         val app = context.applicationContext
-        bg.launch { for (e in episodes) { fetch(app, t, season, e); kotlinx.coroutines.delay(1500) } }
+        val key = "${t.key}:$season"
+        stoppedSeasons.remove(key); seasonsRunning.add(key)
+        bg.launch {
+            try { for (e in episodes) { if (key in stoppedSeasons) break; fetch(app, t, season, e); kotlinx.coroutines.delay(1500) } }
+            finally { seasonsRunning.remove(key) }
+        }
     }
 
     /** Smart downloads: you finished an episode → its download goes, the next one comes down. */

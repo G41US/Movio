@@ -221,6 +221,28 @@ export default {
         if (!to) return new Response("busy", { status: 503, headers: CORS });
         return new Response(null, { status: 302, headers: { ...CORS, Location: to, "Cache-Control": "no-store" } });
       }
+      // The newest Android and iPhone versions, for the required-update screen. Asked of GitHub at most once a
+      // minute and shared by everyone: phones checking GitHub themselves hit its 60-an-hour limit on shared networks.
+      if (p === "/version") {
+        const cache = caches.default, key = new Request("https://cache.movio/version");
+        const hit = await cache.match(key);
+        if (hit) return new Response(hit.body, { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+        // Version numbers from the repo itself (no API limits); a version only counts once its app file is published.
+        const raw = (f) => fetch(`https://raw.githubusercontent.com/G41US/Movio/main/${f}?t=${Date.now()}`, { cf: { cacheTtl: 0 } }).then((x) => (x.ok ? x.text() : ""));
+        const live = (u) => fetch(u, { method: "HEAD", redirect: "manual" }).then((x) => x.status === 302 || x.status === 200).catch(() => false);
+        const [props, ios] = await Promise.all([raw("version.properties"), raw("ios/VERSION")]);
+        const out = {};
+        const av = props.match(/versionName=([\d.]+)/)?.[1], iv = ios.trim();
+        const apk = av && `https://github.com/G41US/Movio/releases/download/v${av}/Movio.apk`;
+        const ipa = /^[\d.]+$/.test(iv) && `https://github.com/G41US/Movio/releases/download/ios-v${iv}/Movio.ipa`;
+        const [aok, iok] = await Promise.all([apk ? live(apk) : false, ipa ? live(ipa) : false]);
+        if (aok) out.android = { version: av, url: apk };
+        if (iok) out.ios = { version: iv, url: ipa };
+        if (!aok && !iok) return new Response("{}", { status: 502, headers: { ...CORS, "Content-Type": "application/json" } });
+        const body = JSON.stringify(out);
+        ctx.waitUntil(cache.put(key, new Response(body, { headers: { "Cache-Control": "max-age=60" } })));
+        return new Response(body, { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+      }
       // Catalogue (TMDB)
       if (p.startsWith("/tmdb/")) {
         const t = new URL("https://api.themoviedb.org/3/" + p.slice(6));

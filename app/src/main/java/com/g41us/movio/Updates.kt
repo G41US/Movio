@@ -35,6 +35,22 @@ object Updates {
 
     /** Blocking. Returns the newest release, or null when this build is already the latest. */
     fun latest(): UpdateInfo? {
+        // Movio's helper first: it asks GitHub for everyone, so shared mobile networks don't hit GitHub's limit.
+        runCatching {
+            val c = URL("$HELPER/version").openConnection() as HttpURLConnection
+            c.connectTimeout = 8_000; c.readTimeout = 10_000
+            try {
+                if (c.responseCode == 200) {
+                    val a = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONObject("android")
+                    val v = a?.optString("version").orEmpty(); val u = a?.optString("url").orEmpty()
+                    if (v.isNotEmpty() && u.startsWith(DOWNLOADS)) return if (isNewer(v, BuildConfig.VERSION_NAME)) UpdateInfo(v, u) else null
+                }
+            } finally { c.disconnect() }
+        }
+        return fromGitHub()
+    }
+
+    private fun fromGitHub(): UpdateInfo? {
         val conn = open(API)
         try {
             val code = conn.responseCode

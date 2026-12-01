@@ -129,6 +129,14 @@ struct ContinueCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressStyle())
+        // Take it off Continue watching (also in the long-press menu).
+        .overlay(alignment: .topTrailing) {
+            Button { withAnimation { store.remove(p.title) } } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 26, height: 26).background(.ultraThinMaterial, in: Circle())
+            }
+            .padding(6)
+        }
         .contextMenu {
             Button(role: .destructive) { store.remove(p.title) } label: { Label("Remove from row", systemImage: "xmark.circle") }
         }

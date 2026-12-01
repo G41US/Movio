@@ -69,6 +69,10 @@ struct RootView: View {
         }
         // Every new version is required: if one is out, Movio waits on the update screen.
         .task { Ping.open(); required = await ForceUpdateView.newer() }
+        // …and again each time Movio comes back to the front.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { if required == nil { required = await ForceUpdateView.newer() } }
+        }
     }
     @State private var required: URL?
 
@@ -128,12 +132,19 @@ struct ForceUpdateView: View {
 
     /// The newest iPhone release's .ipa, when it's newer than this build.
     static func newer() async -> URL? {
+        let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        // Movio's helper first: it asks GitHub for everyone, so shared mobile networks don't hit GitHub's limit.
+        if let u = URL(string: "\(Store.helper)/version"), let (data, res) = try? await URLSession.shared.data(from: u),
+           (res as? HTTPURLResponse)?.statusCode == 200,
+           let o = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["ios"] as? [String: Any],
+           let v = o["version"] as? String, let link = o["url"] as? String {
+            return v.compare(mine, options: .numeric) == .orderedDescending ? URL(string: link) : nil
+        }
         guard let api = URL(string: "https://api.github.com/repos/G41US/Movio/releases?per_page=15") else { return nil }
         var req = URLRequest(url: api, timeoutInterval: 10)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         guard let (data, _) = try? await URLSession.shared.data(for: req),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
-        let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         for r in list {
             guard let tag = r["tag_name"] as? String, tag.hasPrefix("ios-v") else { continue }
             let v = String(tag.dropFirst(5))

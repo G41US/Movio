@@ -598,3 +598,7 @@ body.in-setup #tabs, body.in-setup .pfp { display: none; }
 .cinema { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0 2px; padding: 11px 14px; border-radius: 14px; background: rgba(255,176,32,.12); border: 1px solid rgba(255,176,32,.28); color: #ffd27a; font-size: 13px; font-weight: 600; line-height: 1.4; max-width: 520px; }
 .cinema svg { width: 18px; height: 18px; flex: none; fill: currentColor; margin-top: 1px; }
 .player .toast { max-width: min(520px, 86%); text-align: center; }
+/* Continue watching: the × that takes a card off the row. */
+.cont .rm { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: rgba(10,11,16,.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); z-index: 2; }
+.cont .rm svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; }
+.cont .rm:hover { background: rgba(10,11,16,.85); }

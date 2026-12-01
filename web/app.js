@@ -510,7 +510,19 @@ function left(p) {
   return p.t.kind === "tv" ? `S${p.s} · E${p.e}  ·  ${time}` : time;
 }
 const contCard = (p) => `<a class="card cont" href="${playHref(remember(p.t), p.s, p.e)}"><img loading="lazy" src="${img(p.t.backdrop || p.t.poster, "w500")}" alt=""><div class="shade"></div>
-  <div class="t"><div class="n">${esc(p.t.name)}</div><div class="s">${esc(left(p))}</div><div class="bar"><i style="width:${Math.min(100, (p.pos / p.dur) * 100) || 0}%"></i></div></div></a>`;
+  <div class="t"><div class="n">${esc(p.t.name)}</div><div class="s">${esc(left(p))}</div><div class="bar"><i style="width:${Math.min(100, (p.pos / p.dur) * 100) || 0}%"></i></div></div>
+  <button class="rm" data-rm="${key(p.t)}" aria-label="${I.t("Remove from Continue watching")}">${ICON.close}</button></a>`;
+/** Take a title off Continue watching (on every linked device too). */
+function removeRecent(k) { delete recent[k]; db.set("recent", recent); Sync.mark("c:" + k, true); }
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest(".cont .rm");
+  if (!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  removeRecent(b.dataset.rm);
+  const card = b.closest(".cont"), row = card.closest(".row");
+  card.remove();
+  if (row && !row.querySelector(".cont")) row.remove();
+}, true);
 function playTarget(t) {
   const r = recent[key(t)];
   return t.kind === "tv" && r ? playHref(t, r.s, r.e) : playHref(t);
@@ -940,9 +952,21 @@ async function details(kind, id) {
   document.getElementById("ashare").onclick = () => shareTitle(t);
   document.getElementById("atog").onclick = () => { const m = /\/(\d+)\/(\d+)$/.exec(playTarget(t)) || []; TG.pickAndStart(t, +(m[1] || 1), +(m[2] || 1)); };
   const adown = document.getElementById("adown");
-  if (kind === "movie") adown.onclick = () => dlStart(t);
-  else adown.onclick = () => { const n = +document.getElementById("season")?.dataset.n || season; tmdb(`tv/${id}/season/${n}`).then((so) => { (so.episodes || []).forEach((e) => dlStart(t, n, e.episode_number)); }); };
-  if (kind === "tv") adown.querySelector("span").textContent = I.t("Download season");
+  // Pressing Download again while it's downloading stops it (a whole season, for shows).
+  const running = (d) => d && (d.state === "run" || d.state === "wait");
+  const stopAll = (pre) => { const ids = Object.keys(dls).filter((k) => k.startsWith(pre) && running(dls[k])); ids.forEach(dlRemove); return ids.length; };
+  const dlLabel = () => {
+    const n = +document.getElementById("season")?.dataset.n || season;
+    const busy = kind === "movie" ? running(dls[dlId(t, 1, 1)]) : Object.keys(dls).some((k) => k.startsWith(dlId(t, n, 0).replace(/0$/, "")) && running(dls[k]));
+    adown.querySelector("span").textContent = I.t(busy ? "Stop download" : kind === "movie" ? "Download" : "Download season");
+  };
+  if (kind === "movie") adown.onclick = () => { if (running(dls[dlId(t, 1, 1)])) { dlRemove(dlId(t, 1, 1)); toast(I.t("Download stopped")); } else dlStart(t); setTimeout(dlLabel, 50); };
+  else adown.onclick = () => {
+    const n = +document.getElementById("season")?.dataset.n || season;
+    if (stopAll(dlId(t, n, 0).replace(/0$/, ""))) { toast(I.t("Download stopped")); dlLabel(); return; }
+    tmdb(`tv/${id}/season/${n}`).then((so) => { (so.episodes || []).forEach((e) => dlStart(t, n, e.episode_number)); dlLabel(); });
+  };
+  dlLabel();
   if (kind === "tv" && seasons.length) {
     const sel = document.getElementById("season");
     const menu = document.getElementById("smenu");
@@ -977,7 +1001,12 @@ async function details(kind, id) {
           <div><b>${e.episode_number}. ${esc(e.name)}</b>${e.runtime ? `<small style="-webkit-line-clamp:1">${e.runtime}m</small>` : ""}<small>${esc(e.overview || "")}</small></div>
           <button class="epdl ${dls[dlId(t, n, e.episode_number)]?.state === "done" ? "on" : ""}" data-e="${e.episode_number}" aria-label="${I.t("Download")}">${dls[dlId(t, n, e.episode_number)]?.state === "done" ? "✓" : ICON.down}</button></a>`;
       }).join("");
-      eps.querySelectorAll(".epdl").forEach((b) => (b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); dlStart(t, n, +b.dataset.e); b.classList.add("run"); }));
+      eps.querySelectorAll(".epdl").forEach((b) => (b.onclick = (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        const k = dlId(t, n, +b.dataset.e), d = dls[k];
+        if (d && (d.state === "run" || d.state === "wait")) { dlRemove(k); b.classList.remove("run"); toast(I.t("Download stopped")); return; }   // tap again to stop
+        dlStart(t, n, +b.dataset.e); b.classList.add("run");
+      }));
     };
     load();
   }
