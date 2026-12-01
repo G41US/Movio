@@ -563,7 +563,7 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
                             // While the season is downloading the same button stops it.
                             var seasonBusy by remember(season) { mutableStateOf(false) }
                             LaunchedEffect(season) { while (true) { seasonBusy = Downloads.seasonBusy(ctx, t, season); kotlinx.coroutines.delay(1500) } }
-                            DownloadPill(if (seasonBusy) tf("Stop downloading season {1}", season) else tf("Download season {1}", season), if (seasonBusy) R.drawable.ic_close else R.drawable.ic_download) {
+                            DownloadPill(if (seasonBusy) t("Stop downloading") else tf("Download season {1}", season), if (seasonBusy) R.drawable.ic_close else R.drawable.ic_download) {
                                 val eps = d.seasons.firstOrNull { it.number == season }?.episodeCount ?: 0
                                 val n = season
                                 if (seasonBusy) {

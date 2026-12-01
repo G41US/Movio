@@ -114,14 +114,16 @@ object Downloads {
     fun idFor(t: Title, s: Int, e: Int) = if (t.kind == Kind.TV) "${t.key}:$s:$e" else t.key
 
     fun remove(context: Context, id: String) {
-        cancelled.add(id)
+        cancelled[id] = System.nanoTime()
         runCatching { manager(context).removeDownload(id) }   // straight away, even if the download service isn't running
         runCatching { DownloadService.sendRemoveDownload(context, MovioDownloadService::class.java, id, false) }
         File(context.filesDir, "subs/${id.replace(':', '_')}.vtt").delete()
     }
 
     /** Downloads you stopped: a season still being queued skips them, and one still being found doesn't start. */
-    private val cancelled = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val cancelled = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Stopped after [since]? */
+    private fun stopped(id: String, since: Long) = (cancelled[id] ?: Long.MIN_VALUE) > since
     private val stoppedSeasons = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** True while this title/episode is being found or downloaded (not finished). */
@@ -131,7 +133,7 @@ object Downloads {
     fun cancelSeason(context: Context, t: Title, season: Int) {
         stoppedSeasons.add("${t.key}:$season")
         all(context).filter { it.request.id.startsWith("${t.key}:$season:") && it.state != Download.STATE_COMPLETED }.forEach { remove(context, it.request.id) }
-        queued.filter { it.startsWith("${t.key}:$season:") }.forEach { cancelled.add(it) }
+        queued.filter { it.startsWith("${t.key}:$season:") }.forEach { cancelled[it] = System.nanoTime() }
     }
     fun seasonBusy(context: Context, t: Title, season: Int) = "${t.key}:$season" in seasonsRunning ||
         all(context).any { it.request.id.startsWith("${t.key}:$season:") && it.state != Download.STATE_COMPLETED && it.state != Download.STATE_FAILED && it.state != Download.STATE_REMOVING }
@@ -145,12 +147,14 @@ object Downloads {
         val app = context.applicationContext
         manager(app)
         val id = idFor(info.title, info.season, info.episode)
+        val began = System.nanoTime()
         url.toUri().host?.let { hostHeaders[it] = info.headers }
         io.execute {
             val sub = subtitleUrl?.let { saveSubtitle(app, id, it, info.headers) }
             val data = info.copy(subtitle = sub).toBytes()
             val item = MediaItem.Builder().setUri(url).setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else null).build()
             android.os.Handler(app.mainLooper).post {
+                if (stopped(id, began)) { done(null); return@post }
                 if (!hls) {
                     DownloadService.sendAddDownload(app, MovioDownloadService::class.java,
                         DownloadRequest.Builder(id, url.toUri()).setData(data).build(), false)
@@ -162,6 +166,7 @@ object Downloads {
                     override fun onPrepared(h: DownloadHelper, tracksInfoAvailable: Boolean) {
                         val request = h.getDownloadRequest(id, data)
                         h.release()
+                        if (stopped(id, began)) { done(null); return }   // stopped while it was getting ready
                         DownloadService.sendAddDownload(app, MovioDownloadService::class.java, request, false)
                         done(null)
                     }
@@ -186,16 +191,16 @@ object Downloads {
         val have = find(app, id)
         if (have != null && have.state != Download.STATE_FAILED) { done(null); return }
         if (!queued.add(id)) { done(null); return }
-        cancelled.remove(id)
+        val began = System.nanoTime()
         bg.launch {
             try {
                 val p = listOf(Sources.first(t.kind, t.year), Sources.second(t.kind, t.year), "Mist").firstNotNullOfOrNull { Source.viaHelper(it, t.kind, t.id, season, episode) }
                 if (p == null) { post(app) { done("Couldn't find this one to download. Try again later.") }; return@launch }
                 val subs = p.subtitles + runCatching { Subtitles.find(t.kind, t.id, season, episode) }.getOrDefault(emptyList())
                 val sub = subs.firstOrNull { it.lang == I18n.subLang } ?: subs.firstOrNull { it.lang == "en" }
-                if (id in cancelled) return@launch   // stopped while it was being found
+                if (stopped(id, began)) return@launch   // stopped while it was being found
                 notificationChannel(app)
-                post(app) { if (id !in cancelled) start(app, DownloadInfo(t, season, episode, p.headers, null), p.url, true, sub?.url, done) }
+                post(app) { if (!stopped(id, began)) start(app, DownloadInfo(t, season, episode, p.headers, null), p.url, true, sub?.url, done) }
             } finally { queued.remove(id) }
         }
     }
