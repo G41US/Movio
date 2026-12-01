@@ -118,6 +118,8 @@ import java.io.ByteArrayInputStream
 class PlayerActivity : ComponentActivity() {
 
     companion object {
+        /** Sources whose video servers only answer the page itself. */
+        val PAGE_LOADED = setOf("Server 4", "Server 6", "VIP")
         /** [party]: a watch party's code (the player follows everyone in it); [host] if you started it. */
         fun start(context: Context, t: Title, season: Int, episode: Int, offline: String? = null, party: String? = null, host: Boolean = false) {
             Store.get(context).watched(t, season, episode)
@@ -261,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, if (viaChrome) "start (chrome engine)" else "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, if (viaPage) "start (page loaded)" else if (viaChrome) "start (chrome engine)" else "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -805,6 +807,11 @@ class PlayerActivity : ComponentActivity() {
         // video servers behind Cloudflare refuse players that don't connect like a browser.
         val cronet = if (source.name !in Source.HELPED && !source.direct) Net.cronet(this) else null
         viaChrome = cronet != null
+        val pageOrigin = headers.entries.firstOrNull { it.key.equals("origin", true) }?.value
+        viaPage = source.name in PAGE_LOADED && !fromCache && pageHost.isNotEmpty() && pageOrigin != null
+        val load: androidx.media3.datasource.DataSource.Factory =
+            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(pageOrigin!!, ::pageFetch) }
+            else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
             CookieManager.getInstance().getCookie(s.url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
             androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, java.util.concurrent.Executors.newFixedThreadPool(4))
@@ -831,10 +838,10 @@ class PlayerActivity : ComponentActivity() {
             .build()
         if (s.url != speechUrl) { speechUrl = s.url; speech.reset(); fitFor.clear() }
         speech.seeked(0)
-        exo.setMediaSource(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http)).createMediaSource(item))
+        exo.setMediaSource(DefaultMediaSourceFactory(load).createMediaSource(item))
         exo.prepare()
         lastHeaders = headers
-        previewSource = { DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http)).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
+        previewSource = { DefaultMediaSourceFactory(load).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
         releasePreview()
     }
 
@@ -886,13 +893,16 @@ class PlayerActivity : ComponentActivity() {
         failedSources.remove(sourceIndex)
         // A show only remembers a source you picked yourself, so it keeps starting on Club.
         if (offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
-        if (offlineId == null) saveLink(s)
+        if (offlineId == null && !viaPage) saveLink(s)
         reconnects = 0
         controlsVisible = true
         placeSubtitles()
-        webView.stopLoading()
-        webView.loadUrl("about:blank")
-        webView.onPause()
+        // A page-loaded stream needs its page kept open (hidden and silent) for as long as it plays.
+        if (!viaPage) {
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.onPause()
+        }
         webView.visibility = View.INVISIBLE
     }
 
@@ -926,6 +936,17 @@ class PlayerActivity : ComponentActivity() {
     }
     private var refusals = 0
     private var viaChrome = false
+    /** Streams the page itself loads for Movio's player (servers that refuse everyone but the page). */
+    private var viaPage = false
+    private val pageWaits = java.util.concurrent.ConcurrentHashMap<String, (Int, ByteArray?) -> Unit>()
+    private val pageIds = java.util.concurrent.atomic.AtomicLong()
+
+    private fun pageFetch(url: String, origin: String, done: (Int, ByteArray?) -> Unit) {
+        val id = pageIds.incrementAndGet().toString()
+        pageWaits[id] = done
+        val msg = org.json.JSONObject().put("t", "movio-fetch").put("id", id).put("url", url).put("origin", origin)
+        main.post { webView.evaluateJavascript("try{window.postMessage($msg,'*')}catch(e){}", null) }
+    }
 
     /** Near the end of an episode: get the next one's subtitles, intro times and episode list ready. */
     private var preparedNext = ""
@@ -1559,6 +1580,11 @@ class PlayerActivity : ComponentActivity() {
     inner class Bridge {
         @JavascriptInterface
         fun stream(url: String, page: String) = found(url, page, hls = true)
+
+        @JavascriptInterface
+        fun got(id: String, code: Int, data: String) {
+            pageWaits.remove(id)?.invoke(code, runCatching { android.util.Base64.decode(data, android.util.Base64.DEFAULT) }.getOrNull())
+        }
 
         @JavascriptInterface
         fun video(url: String, page: String) = found(url, page, hls = false)
