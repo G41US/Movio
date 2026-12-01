@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (caught first: ${caught.keys.joinToString { it.take(60) }})" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (caught first: ${caught.entries.joinToString { (k, v) -> k.takeLast(50) + " = " + String(v).take(160).replace("\n", " ") }})" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -825,7 +825,7 @@ class PlayerActivity : ComponentActivity() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
         val load: androidx.media3.datasource.DataSource.Factory =
-            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(caught, androidx.media3.datasource.DefaultDataSource.Factory(this, http).createDataSource()) }
+            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(caught) { u -> pageConnection(u, pageSent) } }
             else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val pageTracks = pageSubs.filter { u -> subtitleTracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
         val subs = (subtitleTracks + pageTracks).map { t ->
@@ -948,6 +948,18 @@ class PlayerActivity : ComponentActivity() {
     @Volatile private var caughtHost: String? = null
     private val staticFile = Regex("\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|vtt|srt)$")
 
+    /** The headers the page sent with the caught playlist: Movio's player sends the same for everything after it. */
+    @Volatile private var pageSent: Map<String, String> = emptyMap()
+
+    /** One request made exactly the way Movio makes the page's (the way that server answers). */
+    private fun pageConnection(u: String, sent: Map<String, String>): java.net.HttpURLConnection {
+        val c = (Net.cronet(this)?.openConnection(java.net.URL(u)) ?: java.net.URL(u).openConnection()) as java.net.HttpURLConnection
+        c.connectTimeout = 15_000; c.readTimeout = 20_000
+        sent.forEach { (k, v) -> if (k.lowercase() !in setOf("accept-encoding", "range")) c.setRequestProperty(k, v) }
+        CookieManager.getInstance().getCookie(u)?.takeIf { it.isNotBlank() }?.let { c.setRequestProperty("Cookie", it) }
+        return c
+    }
+
     /**
      * Some video servers (Server 4, Server 6, VIP) answer each link once: whoever loads it first gets it, everyone
      * after is refused. So on those sources Movio makes the page's requests itself, keeps the playlist for its own
@@ -962,10 +974,7 @@ class PlayerActivity : ComponentActivity() {
         if (caughtHost != null) return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         val u = request.url.toString()
         return runCatching {
-            val c = (Net.cronet(this)?.openConnection(java.net.URL(u)) ?: java.net.URL(u).openConnection()) as java.net.HttpURLConnection
-            c.connectTimeout = 15_000; c.readTimeout = 20_000
-            sent.forEach { (k, v) -> if (k.lowercase() !in setOf("accept-encoding", "range")) c.setRequestProperty(k, v) }
-            CookieManager.getInstance().getCookie(u)?.takeIf { it.isNotBlank() }?.let { c.setRequestProperty("Cookie", it) }
+            val c = pageConnection(u, sent)
             val code = c.responseCode
             val heads = c.headerFields.filterKeys { it != null && it.lowercase() !in setOf("content-encoding", "content-length", "transfer-encoding") }
                 .mapValues { it.value.joinToString(", ") }
@@ -976,6 +985,7 @@ class PlayerActivity : ComponentActivity() {
                 val all = input.readBytes()
                 if (code in 200..299 && all.size >= 7 && String(all, 0, 7) == "#EXTM3U") {
                     caught[u] = all
+                    pageSent = sent
                     caughtHost = host
                     val headers = sent.filterKeys { it.lowercase() !in setOf("accept-encoding", "range") }
                     main.post { if (phase == Phase.FINDING) onCandidate(Stream(u, headers, hls = true)) }

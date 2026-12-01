@@ -3,42 +3,77 @@ package com.g41us.movio
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import java.io.InputStream
+import java.net.HttpURLConnection
 
-/** Playlists Movio caught in the page's place come from [caught]; everything else loads through [other]. */
+/**
+ * For servers that only answer the page: playlists Movio caught in the page's place come from [caught], and
+ * everything after loads through [open], the same way Movio made the page's own requests.
+ */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class PageDataSource(private val caught: Map<String, ByteArray>, private val other: DataSource) : BaseDataSource(true) {
+class PageDataSource(
+    private val caught: Map<String, ByteArray>,
+    private val open: (String) -> HttpURLConnection,
+) : BaseDataSource(true) {
     private var uri: Uri? = null
-    private var body: ByteArray? = null
-    private var at = 0
-    private var end = 0
+    private var input: InputStream? = null
+    private var conn: HttpURLConnection? = null
+    private var left = C.LENGTH_UNSET.toLong()
+    private var started = false
 
     override fun open(dataSpec: DataSpec): Long {
-        val b = caught[dataSpec.uri.toString()] ?: run { body = null; return other.open(dataSpec) }
-        body = b
         uri = dataSpec.uri
         transferInitializing(dataSpec)
-        at = dataSpec.position.toInt().coerceIn(0, b.size)
-        end = if (dataSpec.length == C.LENGTH_UNSET.toLong()) b.size else (at + dataSpec.length.toInt()).coerceAtMost(b.size)
-        transferStarted(dataSpec)
-        return (end - at).toLong()
+        val u = dataSpec.uri.toString()
+        val stream: InputStream
+        var size: Long
+        val cached = caught[u]
+        if (cached != null) {
+            stream = cached.inputStream()
+            size = cached.size.toLong()
+        } else {
+            val c = open(u)
+            if (dataSpec.position > 0) c.setRequestProperty("Range", "bytes=${dataSpec.position}-")
+            conn = c
+            val code = c.responseCode
+            if (code !in 200..299) throw HttpDataSource.InvalidResponseCodeException(code, c.responseMessage, null, c.headerFields, dataSpec, ByteArray(0))
+            stream = c.inputStream
+            size = c.contentLengthLong
+            // The server ignored the range: skip to the asked-for spot ourselves.
+            if (dataSpec.position > 0 && code == 200) { stream.skipFully(dataSpec.position); if (size > 0) size -= dataSpec.position }
+            input = stream
+            left = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else size.takeIf { it >= 0 } ?: C.LENGTH_UNSET.toLong()
+            transferStarted(dataSpec); started = true
+            return left
+        }
+        stream.skipFully(dataSpec.position)
+        input = stream
+        left = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else size - dataSpec.position
+        transferStarted(dataSpec); started = true
+        return left
     }
 
+    private fun InputStream.skipFully(n: Long) { var r = n; while (r > 0) { val k = skip(r); if (k <= 0) { if (read() < 0) return; r-- } else r -= k } }
+
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        val b = body ?: return other.read(buffer, offset, length)
         if (length == 0) return 0
-        if (at >= end) return C.RESULT_END_OF_INPUT
-        val n = minOf(length, end - at)
-        System.arraycopy(b, at, buffer, offset, n)
-        at += n
+        if (left == 0L) return C.RESULT_END_OF_INPUT
+        val want = if (left == C.LENGTH_UNSET.toLong()) length else minOf(length.toLong(), left).toInt()
+        val n = input!!.read(buffer, offset, want)
+        if (n < 0) return C.RESULT_END_OF_INPUT
+        if (left != C.LENGTH_UNSET.toLong()) left -= n
         bytesTransferred(n)
         return n
     }
 
-    override fun getUri(): Uri? = if (body != null) uri else other.uri
+    override fun getUri(): Uri? = uri
 
     override fun close() {
-        if (body != null) { body = null; transferEnded() } else other.close()
+        runCatching { input?.close() }
+        conn?.disconnect()
+        input = null; conn = null; uri = null
+        if (started) { started = false; transferEnded() }
     }
 }
