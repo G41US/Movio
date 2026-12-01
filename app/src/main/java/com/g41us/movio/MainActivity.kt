@@ -178,7 +178,7 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
                 if (info == null) UpdateState.UpToDate else {
                     update = UpdateState.Downloading(info.versionName, 0)
                     val file = withContext(Dispatchers.IO) {
-                        Updates.download(context, info) { pct -> scope.launch { update = UpdateState.Downloading(info.versionName, pct) } }
+                        Updates.download(context, info) { progress -> scope.launch { update = UpdateState.Downloading(info.versionName, progress.pct, progress.bytesPerSecond, progress.secondsRemaining) } }
                     }
                     apk = file
                     if (!Updates.install(context, file)) Toast.makeText(context, t("Allow Movio to install updates, then tap Install update"), Toast.LENGTH_LONG).show()
