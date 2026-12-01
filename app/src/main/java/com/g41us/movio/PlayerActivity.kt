@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (page loaded: $pageError)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (caught first)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -592,6 +592,7 @@ class PlayerActivity : ComponentActivity() {
         webView.onResume()
         webView.visibility = View.VISIBLE
         // VIP is FlixMovie's player and expects to be opened from there; the rest are happy with any site.
+        caught.clear(); caughtHost = null
         webView.loadUrl(url, mapOf("Referer" to Sources.referer(source.name)))
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
@@ -749,7 +750,10 @@ class PlayerActivity : ComponentActivity() {
         webView.dispatchTouchEvent(MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0))
     }
 
-    private fun showWeb(reload: Boolean) {
+    private fun showWeb(reload0: Boolean) {
+        // The page was kept off its video server while Movio's player tried it: it needs a fresh start to play.
+        val reload = reload0 || caughtHost != null
+        caughtHost = null
         if (phase == Phase.NATIVE) savePosition()
         exo.pause()
         webView.evaluateJavascript("try{window.postMessage('movio-unmute','*')}catch(e){}", null)
@@ -760,7 +764,7 @@ class PlayerActivity : ComponentActivity() {
             candidates.clear(); trying = null
             exo.stop()
             webView.onResume()
-            webView.loadUrl(source.url(kind, id, season, episode), mapOf("Referer" to "https://braflix.at/"))
+            webView.loadUrl(source.url(kind, id, season, episode), mapOf("Referer" to Sources.referer(source.name)))
         }
         phase = Phase.WEB
         webView.visibility = View.VISIBLE
@@ -808,8 +812,7 @@ class PlayerActivity : ComponentActivity() {
         val cronet = if (source.name !in Source.HELPED && !source.direct) Net.cronet(this) else null
         viaChrome = cronet != null
         sentHeaders = headers.entries.joinToString(" ") { (k, v) -> "$k=${v.take(90)}" } + " ua=" + ua.takeLast(40)
-        val pageOrigin = headers.entries.firstOrNull { it.key.equals("origin", true) }?.value
-        viaPage = source.name in PAGE_LOADED && !fromCache && pageHost.isNotEmpty() && pageOrigin != null
+        viaPage = caught.containsKey(s.url)
         val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
             CookieManager.getInstance().getCookie(s.url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
             androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, java.util.concurrent.Executors.newFixedThreadPool(4))
@@ -822,7 +825,7 @@ class PlayerActivity : ComponentActivity() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
         val load: androidx.media3.datasource.DataSource.Factory =
-            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(pageOrigin!!, android.net.Uri.parse(s.url).host, ::pageFetch, androidx.media3.datasource.DefaultDataSource.Factory(this, http).createDataSource()) }
+            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(caught, androidx.media3.datasource.DefaultDataSource.Factory(this, http).createDataSource()) }
             else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val pageTracks = pageSubs.filter { u -> subtitleTracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
         val subs = (subtitleTracks + pageTracks).map { t ->
@@ -937,18 +940,50 @@ class PlayerActivity : ComponentActivity() {
     }
     private var refusals = 0
     private var viaChrome = false
-    /** Streams the page itself loads for Movio's player (servers that refuse everyone but the page). */
+    /** A playlist Movio fetched in the page's place (see [fetchFirst]); its player reads it from here. */
     private var viaPage = false
-    private var pageError = ""
     private var sentHeaders = ""
-    private val pageWaits = java.util.concurrent.ConcurrentHashMap<String, (Int, ByteArray?) -> Unit>()
-    private val pageIds = java.util.concurrent.atomic.AtomicLong()
+    private val caught = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    /** The video server whose playlist was caught: the hidden page may not load anything more from it. */
+    @Volatile private var caughtHost: String? = null
+    private val staticFile = Regex("\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|vtt|srt)$")
 
-    private fun pageFetch(url: String, origin: String, done: (Int, ByteArray?) -> Unit) {
-        val id = pageIds.incrementAndGet().toString()
-        pageWaits[id] = done
-        val msg = org.json.JSONObject().put("t", "movio-fetch").put("id", id).put("url", url).put("origin", origin)
-        main.post { webView.evaluateJavascript("try{window.postMessage($msg,'*')}catch(e){}", null) }
+    /**
+     * Some video servers (Server 4, Server 6, VIP) answer each link once: whoever loads it first gets it, everyone
+     * after is refused. So on those sources Movio makes the page's requests itself, keeps the playlist for its own
+     * player, and stops the page loading anything more from that server, leaving the video files to Movio's player.
+     */
+    private fun fetchFirst(request: WebResourceRequest, host: String, path: String): WebResourceResponse? {
+        if (source.name !in PAGE_LOADED || phase != Phase.FINDING) return null
+        caughtHost?.let { return if (host == it) WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null }
+        if (request.method != "GET" || request.isForMainFrame || sameSite(host, pageHost) || "cloudflare" in host || staticFile.containsMatchIn(path)) return null
+        val sent = request.requestHeaders.orEmpty()
+        if (sent.entries.any { it.key.equals("accept", true) && (it.value.contains("text/html") || it.value.startsWith("image/")) }) return null
+        val u = request.url.toString()
+        return runCatching {
+            val c = (Net.cronet(this)?.openConnection(java.net.URL(u)) ?: java.net.URL(u).openConnection()) as java.net.HttpURLConnection
+            c.connectTimeout = 15_000; c.readTimeout = 20_000
+            sent.forEach { (k, v) -> if (k.lowercase() !in setOf("accept-encoding", "range")) c.setRequestProperty(k, v) }
+            CookieManager.getInstance().getCookie(u)?.takeIf { it.isNotBlank() }?.let { c.setRequestProperty("Cookie", it) }
+            val code = c.responseCode
+            val heads = c.headerFields.filterKeys { it != null && it.lowercase() !in setOf("content-encoding", "content-length", "transfer-encoding") }
+                .mapValues { it.value.joinToString(", ") }
+            val type = c.contentType.orEmpty()
+            val input = java.io.BufferedInputStream(if (code >= 400) c.errorStream ?: ByteArrayInputStream(ByteArray(0)) else c.inputStream)
+            // Video files go straight through; only small text answers are looked at.
+            val body: java.io.InputStream = if (type.startsWith("video/") || c.contentLengthLong > 2_000_000) input else {
+                val all = input.readBytes()
+                if (code in 200..299 && all.size >= 7 && String(all, 0, 7) == "#EXTM3U") {
+                    caught[u] = all
+                    caughtHost = host
+                    val headers = sent.filterKeys { it.lowercase() !in setOf("accept-encoding", "range") }
+                    main.post { if (phase == Phase.FINDING) onCandidate(Stream(u, headers, hls = true)) }
+                }
+                ByteArrayInputStream(all)
+            }
+            WebResourceResponse(type.substringBefore(";").ifBlank { "application/octet-stream" }, null, code,
+                c.responseMessage?.takeIf { it.isNotBlank() } ?: "OK", heads, body)
+        }.getOrNull()
     }
 
     /** Near the end of an episode: get the next one's subtitles, intro times and episode list ready. */
@@ -1585,12 +1620,6 @@ class PlayerActivity : ComponentActivity() {
         fun stream(url: String, page: String) = found(url, page, hls = true)
 
         @JavascriptInterface
-        fun got(id: String, code: Int, data: String) {
-            if (code == 0) pageError = data.take(120)
-            pageWaits.remove(id)?.invoke(code, runCatching { android.util.Base64.decode(data, android.util.Base64.DEFAULT) }.getOrNull())
-        }
-
-        @JavascriptInterface
         fun video(url: String, page: String) = found(url, page, hls = false)
 
         @JavascriptInterface
@@ -1665,6 +1694,7 @@ class PlayerActivity : ComponentActivity() {
                 if (!sameSite(host, pageHost) && AdBlock.blocks(host)) return empty
                 val u = uri.toString()
                 val path = (uri.path ?: "").lowercase()
+                if (request.method == "GET") fetchFirst(request, host, path)?.let { return it }
                 if ((path.endsWith(".vtt") || path.endsWith(".srt")) && !AdBlock.blocks(host)) main.post { if (phase == Phase.FINDING) pageSubs.add(u) }
                 // A page handing over a plain video file (e.g. Vidsrc HD's "dash-proxy?url=….mp4").
                 if (u.contains("proxy?url=", ignoreCase = true) && u.contains(".mp4", ignoreCase = true)) {
