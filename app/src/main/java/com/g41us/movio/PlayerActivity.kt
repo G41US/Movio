@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (caught first: ${caught.entries.joinToString { (k, v) -> k.takeLast(50) + " = " + String(v).take(160).replace("\n", " ") }})" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (cookies: ${pageJar.values.flatMap { it.keys }}; caught first: ${caught.entries.joinToString { (k, v) -> k.takeLast(50) + " = " + String(v).take(160).replace("\n", " ") }})" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -592,7 +592,7 @@ class PlayerActivity : ComponentActivity() {
         webView.onResume()
         webView.visibility = View.VISIBLE
         // VIP is FlixMovie's player and expects to be opened from there; the rest are happy with any site.
-        caught.clear(); caughtHost = null
+        caught.clear(); caughtHost = null; pageJar.clear()
         webView.loadUrl(url, mapOf("Referer" to Sources.referer(source.name)))
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
@@ -825,7 +825,7 @@ class PlayerActivity : ComponentActivity() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
         val load: androidx.media3.datasource.DataSource.Factory =
-            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(caught) { u -> pageConnection(u, pageSent) } }
+            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(caught, { u -> pageConnection(u, pageSent) }, ::keepCookies) }
             else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val pageTracks = pageSubs.filter { u -> subtitleTracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
         val subs = (subtitleTracks + pageTracks).map { t ->
@@ -956,8 +956,24 @@ class PlayerActivity : ComponentActivity() {
         val c = (Net.cronet(this)?.openConnection(java.net.URL(u)) ?: java.net.URL(u).openConnection()) as java.net.HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 20_000
         sent.forEach { (k, v) -> if (k.lowercase() !in setOf("accept-encoding", "range")) c.setRequestProperty(k, v) }
-        CookieManager.getInstance().getCookie(u)?.takeIf { it.isNotBlank() }?.let { c.setRequestProperty("Cookie", it) }
+        val host = c.url.host
+        val mine = pageJar[host].orEmpty()
+        val cookies = (CookieManager.getInstance().getCookie(u).orEmpty().split(";").map { it.trim() }.filter { it.contains('=') }
+            .associateBy { it.substringBefore('=') } + mine).values.joinToString("; ")
+        if (cookies.isNotBlank()) c.setRequestProperty("Cookie", cookies)
         return c
+    }
+
+    /**
+     * Cookies a video server hands Movio's requests (a session the next playlist needs): kept here, since the
+     * page never sees answers Movio fetched for it.
+     */
+    private val pageJar = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+    private fun keepCookies(c: java.net.HttpURLConnection) {
+        val set = c.headerFields.entries.filter { it.key.equals("set-cookie", true) }.flatMap { it.value }
+        if (set.isEmpty()) return
+        val host = c.url.host
+        pageJar[host] = pageJar[host].orEmpty() + set.map { it.substringBefore(';').trim() }.filter { it.contains('=') }.associateBy { it.substringBefore('=') }
     }
 
     /**
@@ -976,6 +992,7 @@ class PlayerActivity : ComponentActivity() {
         return runCatching {
             val c = pageConnection(u, sent)
             val code = c.responseCode
+            keepCookies(c)
             val heads = c.headerFields.filterKeys { it != null && it.lowercase() !in setOf("content-encoding", "content-length", "transfer-encoding") }
                 .mapValues { it.value.joinToString(", ") }
             val type = c.contentType.orEmpty()

@@ -16,6 +16,7 @@ import java.net.HttpURLConnection
 class PageDataSource(
     private val caught: Map<String, ByteArray>,
     private val open: (String) -> HttpURLConnection,
+    private val answered: (HttpURLConnection) -> Unit,
 ) : BaseDataSource(true) {
     private var uri: Uri? = null
     private var input: InputStream? = null
@@ -38,6 +39,7 @@ class PageDataSource(
             if (dataSpec.position > 0) c.setRequestProperty("Range", "bytes=${dataSpec.position}-")
             conn = c
             val code = c.responseCode
+            answered(c)
             if (code !in 200..299) throw HttpDataSource.InvalidResponseCodeException(code, c.responseMessage, null, c.headerFields, dataSpec, ByteArray(0))
             stream = c.inputStream
             size = c.contentLengthLong
