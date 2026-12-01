@@ -24,4 +24,19 @@ enum Ping {
     /// kind: "movie", "tv" or "live".
     static func watching(_ title: String, _ kind: String) { send(["w": title, "k": kind]) }
     static func stopped() { send(["stop": true]) }
+
+    /// A stream that wouldn't start: which source, the stream's host and the player's error (no personal data).
+    static func problem(src: String, title: String, stage: String, url: URL?, error: Error?) {
+        guard let u = URL(string: "\(Store.helper)/diag") else { return }
+        let ns = error as NSError?
+        var err = ns.map { "\($0.domain) \($0.code): \($0.localizedDescription)" } ?? ""
+        if let under = ns?.userInfo[NSUnderlyingErrorKey] as? NSError { err += " <- \(under.domain) \(under.code): \(under.localizedDescription)" }
+        let body: [String: Any] = ["p": "ios", "v": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
+                                   "src": src, "title": title, "stage": stage, "host": url?.host ?? "", "err": err]
+        var r = URLRequest(url: u, timeoutInterval: 8)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: r).resume()
+    }
 }

@@ -195,6 +195,18 @@ export default {
         ctx.waitUntil(stub.fetch("https://stats/ping", { method: "POST", body: JSON.stringify({ ...b, c: req.cf?.country || "" }) }));
         return new Response(null, { status: 204, headers: CORS });
       }
+      // Playback problems: a stream that wouldn't start (source, error, host only — no personal data). Read with the admin password.
+      if (p === "/diag" && req.method === "POST") {
+        const b = await req.json().catch(() => ({}));
+        const stub = env.STATS.get(env.STATS.idFromName("main"));
+        ctx.waitUntil(stub.fetch("https://stats/diag", { method: "POST", body: JSON.stringify({ ...b, c: req.cf?.country || "" }) }));
+        return new Response(null, { status: 204, headers: CORS });
+      }
+      if (p === "/admin/diag") {
+        if (!env.ADMIN_PASS || req.headers.get("Authorization") !== "Bearer " + env.ADMIN_PASS) return new Response("no", { status: 401, headers: CORS });
+        const stub = env.STATS.get(env.STATS.idFromName("main"));
+        return withCors(await stub.fetch("https://stats/diag"));
+      }
       // Admin page data (password only).
       if (p === "/admin/data") {
         if (!env.ADMIN_PASS || req.headers.get("Authorization") !== "Bearer " + env.ADMIN_PASS) return new Response("no", { status: 401, headers: CORS });
@@ -496,7 +508,8 @@ export class Stats {
     this.sql = state.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, platform TEXT, version TEXT, country TEXT, first INTEGER, last INTEGER);
       CREATE TABLE IF NOT EXISTS days (day TEXT, id TEXT, PRIMARY KEY (day, id));
-      CREATE TABLE IF NOT EXISTS watching (id TEXT PRIMARY KEY, title TEXT, kind TEXT, at INTEGER, platform TEXT);`);
+      CREATE TABLE IF NOT EXISTS watching (id TEXT PRIMARY KEY, title TEXT, kind TEXT, at INTEGER, platform TEXT);
+      CREATE TABLE IF NOT EXISTS diag (at INTEGER, info TEXT);`);
   }
   async fetch(req) {
     const u = new URL(req.url), now = Date.now(), day = new Date(now + 3600e3).toISOString().slice(0, 10);  // Lagos day
@@ -509,6 +522,17 @@ export class Stats {
         b.d, String(b.w).slice(0, 120), String(b.k || "").slice(0, 8), now, pf);
       else if (b.stop) this.sql.exec(`DELETE FROM watching WHERE id = ?`, b.d);
       return new Response(null, { status: 204 });
+    }
+    if (u.pathname === "/diag") {
+      if (req.method === "POST") {
+        const b = await req.json().catch(() => ({}));
+        const keep = {};
+        for (const k of ["p", "v", "src", "title", "host", "err", "code", "http", "stage", "c", "ms"]) if (b[k] != null) keep[k] = String(b[k]).slice(0, 300);
+        this.sql.exec(`INSERT INTO diag VALUES (?, ?)`, now, JSON.stringify(keep));
+        this.sql.exec(`DELETE FROM diag WHERE at < ?`, now - 14 * 86400e3);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json([...this.sql.exec(`SELECT at, info FROM diag ORDER BY at DESC LIMIT 200`)].map((r) => ({ at: r.at, ...JSON.parse(r.info) })));
     }
     if (u.pathname === "/purge") {
       for (const t of ["devices", "days", "watching"]) this.sql.exec(`DELETE FROM ${t} WHERE id LIKE 'test-%'`);

@@ -241,6 +241,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         Task {
             try? await Task.sleep(nanoseconds: 16_000_000_000)
             guard token == attempt, trying?.url == url, phase == .finding else { return }
+            Ping.problem(src: source.name, title: title.name, stage: "timeout", url: url, error: player.currentItem?.error)
             rejected.insert(url.absoluteString); trying = nil; player.pause()
             if candidates.contains(where: { !rejected.contains($0.url.absoluteString) }) { tryNext() } else { sourceFailed() }
         }
@@ -270,7 +271,9 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         guard token == attempt || offline != nil, item === player.currentItem else { return }
         switch item.status {
         case .readyToPlay: ready(item)
-        case .failed: onFailed()
+        case .failed:
+            if phase != .playing { Ping.problem(src: source.name, title: title.name, stage: "start", url: trying?.url, error: item.error) }
+            onFailed()
         default: break
         }
     }

@@ -260,7 +260,10 @@ class PlayerActivity : ComponentActivity() {
             addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
-                override fun onPlayerError(error: PlaybackException) { onStreamFailed() }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    onStreamFailed()
+                }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                     if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) speech.seeked(new.positionMs)
                     if (reason == Player.DISCONTINUITY_REASON_SEEK) { learnIntro(old.positionMs, new.positionMs); partyMine("seek") }
@@ -587,7 +590,7 @@ class PlayerActivity : ComponentActivity() {
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
         listOf(2_500L, 5_000L, 8_000L).forEach { d -> main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) tapCentre() }, d) }
-        main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) sourceFailed() }, 12_000)
+        main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) { Ping.problem(this, source.name, name, "no stream found on the page", null); sourceFailed() } }, 12_000)
     }
 
     /** This source couldn't play: try the next one, or show its page when it was picked by hand. */
@@ -774,6 +777,7 @@ class PlayerActivity : ComponentActivity() {
         // Never stuck on "Almost ready": a stream that hasn't started in 15 s is dropped for the next one, or the next source.
         main.postDelayed({
             if (token == attempt && trying == next && phase != Phase.NATIVE && phase != Phase.WEB) {
+                Ping.problem(this, source.name, name, "timeout state=${exo.playbackState} buffered=${exo.bufferedPosition}", next.url, exo.playerError, SystemClock.uptimeMillis() - startedAt)
                 rejected.add(next.url); trying = null; exo.stop()
                 if (candidates.any { it.url !in rejected }) tryNext() else sourceFailed()
             }
