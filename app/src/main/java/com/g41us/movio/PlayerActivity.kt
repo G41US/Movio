@@ -586,11 +586,15 @@ class PlayerActivity : ComponentActivity() {
         pageHost = android.net.Uri.parse(url).host.orEmpty()
         webView.onResume()
         webView.visibility = View.VISIBLE
-        webView.loadUrl(url, mapOf("Referer" to "https://braflix.at/"))
+        // VIP is FlixMovie's player and expects to be opened from there; the rest are happy with any site.
+        webView.loadUrl(url, mapOf("Referer" to if (source.name == "VIP") "https://flixmovie.cc/" else "https://braflix.at/"))
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
         listOf(2_500L, 5_000L, 8_000L).forEach { d -> main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) tapCentre() }, d) }
         main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) { Ping.problem(this, source.name, name, "no stream found on the page", null); sourceFailed() } }, 12_000)
+        // However it's going, one source gets 35 s at most before the next one is tried.
+        refusals = 0
+        main.postDelayed({ if (token == attempt && phase == Phase.FINDING) { Ping.problem(this, source.name, name, "gave up after 35 s", trying?.url); trying = null; exo.stop(); sourceFailed() } }, 35_000)
     }
 
     /** This source couldn't play: try the next one, or show its page when it was picked by hand. */
@@ -787,6 +791,10 @@ class PlayerActivity : ComponentActivity() {
     private fun play(s: Stream) {
         val cookie = CookieManager.getInstance().getCookie(s.url)
         val headers = s.headers.filterKeys { k -> k.lowercase() in setOf("referer", "origin", "user-agent", "accept-language") }.toMutableMap()
+        // The page's own requests carry an Origin (the frame's site); some video servers refuse requests without it.
+        if (headers.keys.none { it.equals("origin", true) }) headers.entries.firstOrNull { it.key.equals("referer", true) }?.value
+            ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }?.takeIf { it.scheme != null && it.host != null }
+            ?.let { headers["Origin"] = "${it.scheme}://${it.host}" }
         if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
         val ua = headers.remove("User-Agent") ?: headers.remove("user-agent") ?: webView.settings.userAgentString
         val http = DefaultHttpDataSource.Factory()
@@ -898,8 +906,11 @@ class PlayerActivity : ComponentActivity() {
         trying?.let { rejected.add(it.url) }
         trying = null
         if (source.direct || source.name in Source.HELPED) { sourceFailed(); return }
+        // A source whose links keep being refused (VIP's server answering 403): stop after three and move on.
+        if (++refusals >= 3) { sourceFailed(); return }
         if (candidates.any { it.url !in rejected }) tryNext()
     }
+    private var refusals = 0
 
     /** Near the end of an episode: get the next one's subtitles, intro times and episode list ready. */
     private var preparedNext = ""

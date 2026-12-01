@@ -201,7 +201,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         let url = src.url(title.kind, title.id, season, episode)
         pageHost = url.host ?? ""
         var r = URLRequest(url: url)
-        r.setValue("https://braflix.at/", forHTTPHeaderField: "Referer")
+        r.setValue(src.name == "VIP" ? "https://flixmovie.cc/" : "https://braflix.at/", forHTTPHeaderField: "Referer")   // VIP expects FlixMovie
         web.load(r)
         if src.web { showPage(); return }
         Task {
@@ -352,6 +352,8 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         if let t = trying { rejected.insert(t.url.absoluteString) }
         trying = nil
         if Sources.helped.contains(source.name) { sourceFailed(); return }
+        // A source whose links keep being refused: stop after three and move on.
+        if rejected.count >= 3 { sourceFailed(); return }
         if candidates.contains(where: { !rejected.contains($0.url.absoluteString) }) { tryNext() }
     }
 
