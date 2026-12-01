@@ -123,7 +123,7 @@ object Updates {
             var shownTime = lastTime
             onProgress(UpdateProgress(if (total > 0) (done * 100 / total).toInt() else -1, 0L, -1L))
             conn.inputStream.buffered().use { input ->
-                java.io.FileOutputStream(part, append = offset > 0L && code == HttpURLConnection.HTTP_PARTIAL).buffered().use { output ->
+                java.io.FileOutputStream(part, offset > 0L && code == HttpURLConnection.HTTP_PARTIAL).buffered().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buffer)
