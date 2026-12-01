@@ -463,7 +463,7 @@ class PlayerActivity : ComponentActivity() {
             // Remote: start on the source that's playing now.
             LaunchedEffect(Unit) { if (tvDevice) { kotlinx.coroutines.delay(250); runCatching { pick.requestFocus() } } }
             LazyColumn(state = list) {
-                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex || s.name in Sources.order(kind, year).take(3)) {
+                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex || s.name in Sources.order(kind, year)) {
                     val selected = i == sourceIndex
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 3.dp)

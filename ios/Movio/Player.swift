@@ -1125,7 +1125,7 @@ struct PlayerScreen: View {
                         switch p {
                         case .subtitles: subtitleRows
                         case .sources:
-                            ForEach(Array(Sources.all.enumerated()).filter { !$0.element.hidden || $0.offset == m.sourceIndex || Sources.names(m.title.kind, m.title.year).prefix(3).contains($0.element.name) }, id: \.offset) { i, src in
+                            ForEach(Array(Sources.all.enumerated()).filter { !$0.element.hidden || $0.offset == m.sourceIndex || Sources.names(m.title.kind, m.title.year).contains($0.element.name) }, id: \.offset) { i, src in
                                 row(src.name, on: i == m.sourceIndex) { m.pick(i); panel = nil }
                             }
                         case .episodes:

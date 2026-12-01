@@ -49,10 +49,10 @@ object Sources {
         return if (kind == Kind.MOVIE && y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) "Club" else "Main"
     }
     fun second(kind: Kind, year: String?) = if (first(kind, year) == "Club") "Main" else "Club"
-    /** What plays first: as [first] (Club for new films, Main for the rest). */
-    fun lead(kind: Kind, year: String?) = first(kind, year)
-    /** New films: Club, then servers 4 and 6, then Main and the rest. */
-    fun order(kind: Kind, year: String?) = if (first(kind, year) == "Club") listOf("Club", "Server 4", "Server 6", "Main", "VIP") else listOf(first(kind, year), second(kind, year))
+    /** What plays first: new films start on server 4 (HD), everything else as [first]. */
+    fun lead(kind: Kind, year: String?) = order(kind, year).first()
+    /** New films: servers 4 and 6 first (HD), then Club, Main and VIP. Everything else: Main, then Club. */
+    fun order(kind: Kind, year: String?) = if (first(kind, year) == "Club") listOf("Server 4", "Server 6", "Club", "Main", "VIP") else listOf(first(kind, year), second(kind, year))
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
     fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Server 4", "Server 6" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 
