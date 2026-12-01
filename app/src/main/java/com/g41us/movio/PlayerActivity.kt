@@ -733,9 +733,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun fastest(): List<Int> = Sources.fallbackOrder.sortedBy { prefs.getLong("speed:${Sources.all[it].name}", 12_000L) }
-
+    /** The sources that suit this title (servers 4 and 6 first for new films), then the backups. */
     /** Club and Main (in the order that suits this title), then the backups. */
-    private fun order(): List<Int> {
+        val fixed = (Sources.order(kind, year) + listOf("Mist", "Azute", "Nero", "Flixify")).map { Sources.index(it) }.distinct()
         val fixed = Sources.order(kind, year) + listOf("Mist", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
