@@ -53,7 +53,8 @@ enum Sources {
         StreamSource(name: "Nero", base: "https://vidfast.pro", hidden: true),
         StreamSource(name: "Azute", base: "https://vidrock.to", hidden: true),
         StreamSource(name: "Flixify", base: "https://vidflix.club", hidden: true),
-        StreamSource(name: "Vidsrc HD", base: "https://braflix.dev/embed", hidden: true),
+        // FlixMovie's VIP server: tried first for films still in cinemas (it plays in Movio's player).
+        StreamSource(name: "VIP", base: "https://embed.vidsrc.si/embed", hidden: true),
     ]
 
     /// Which of the two goes first. Films from this year or last: Club (Main often has a cinema camera copy of
@@ -63,6 +64,8 @@ enum Sources {
         return kind == .movie && y >= Calendar.current.component(.year, from: Date()) - 1 ? "Club" : "Main"
     }
     static func second(_ kind: Kind, _ year: String?) -> String { first(kind, year) == "Club" ? "Main" : "Club" }
+    /// What plays first: new films (this year or last) start on VIP, then Club and Main; everything else as `first`.
+    static func lead(_ kind: Kind, _ year: String?) -> String { first(kind, year) == "Club" ? "VIP" : first(kind, year) }
 
     /// Tried in order when a source can't play a title.
     static let fallback: [Int] = Array(all.indices.filter { !all[$0].web }.prefix(9))
@@ -79,7 +82,7 @@ enum Sources {
     /// Club and Main (in the order that suits this title), then the backups.
     static func order(_ kind: Kind, _ year: String? = nil) -> [Int] {
         var fixed: [Int] = []
-        for n in [first(kind, year), second(kind, year), "Mist", "Azute", "Nero", "Flixify", "Vidsrc HD"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
+        for n in [lead(kind, year), first(kind, year), second(kind, year), "Mist", "Azute", "Nero", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
         return fixed + fastest.filter { !fixed.contains($0) }
     }
 

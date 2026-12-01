@@ -118,7 +118,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         })
 
         // Everything starts on Club (HD when it has the title), then Main (nearly everything).
-        let first = Sources.first(req.title.kind, req.title.year)
+        let first = Sources.lead(req.title.kind, req.title.year)
         Task {
             runtime = await TMDB.runtime(title.kind, title.id, season, episode)
             if title.kind == .tv { episodes = (try? await TMDB.episodes(title.id, season)) ?? [] }
@@ -1103,7 +1103,7 @@ struct PlayerScreen: View {
                         switch p {
                         case .subtitles: subtitleRows
                         case .sources:
-                            ForEach(Array(Sources.all.enumerated()).filter { !$0.element.hidden || $0.offset == m.sourceIndex }, id: \.offset) { i, src in
+                            ForEach(Array(Sources.all.enumerated()).filter { !$0.element.hidden || $0.offset == m.sourceIndex || $0.element.name == Sources.lead(m.title.kind, m.title.year) }, id: \.offset) { i, src in
                                 row(src.name, on: i == m.sourceIndex) { m.pick(i); panel = nil }
                             }
                         case .episodes:

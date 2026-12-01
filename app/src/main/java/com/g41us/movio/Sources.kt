@@ -31,7 +31,8 @@ object Sources {
         StreamSource("Nero", "https://vidfast.pro", hidden = true),
         StreamSource("Azute", "https://vidrock.to", hidden = true),
         StreamSource("Flixify", "https://vidflix.club", hidden = true),
-        StreamSource("Vidsrc HD", "https://braflix.dev/embed", hidden = true),
+        // FlixMovie's VIP server: tried first for films still in cinemas (it plays in Movio's player).
+        StreamSource("VIP", "https://embed.vidsrc.si/embed", hidden = true),
     )
 
     /**
@@ -43,6 +44,8 @@ object Sources {
         return if (kind == Kind.MOVIE && y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) "Club" else "Main"
     }
     fun second(kind: Kind, year: String?) = if (first(kind, year) == "Club") "Main" else "Club"
+    /** What plays first: new films (this year or last) start on VIP, then Club and Main; everything else as [first]. */
+    fun lead(kind: Kind, year: String?) = if (first(kind, year) == "Club") "VIP" else first(kind, year)
 
     /** Tried in order when a source can't play a title (or plays the wrong one). */
     val fallbackOrder = all.indices.filter { !all[it].web && !all[it].direct }.take(8) + all.indices.filter { all[it].direct }

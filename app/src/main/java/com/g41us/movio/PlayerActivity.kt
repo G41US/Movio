@@ -126,7 +126,7 @@ class PlayerActivity : ComponentActivity() {
                     .putExtra("id", t.id).putExtra("kind", t.kind.name).putExtra("name", t.name)
                     .putExtra("s", season).putExtra("e", episode).putExtra("offline", offline)
                     .putExtra("party", party).putExtra("host", host)
-                    .putExtra("art", t.backdrop ?: t.poster)
+                    .putExtra("art", t.backdrop ?: t.poster).putExtra("year", t.year)
             )
         }
     }
@@ -199,7 +199,8 @@ class PlayerActivity : ComponentActivity() {
     @Volatile private var pageHost = ""
 
     private val source get() = Sources.all[sourceIndex]
-    private val firstSource get() = Sources.first(kind, title?.year)
+    private val year get() = title?.year ?: intent.getStringExtra("year")
+    private val firstSource get() = Sources.lead(kind, year)
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -457,7 +458,7 @@ class PlayerActivity : ComponentActivity() {
             // Remote: start on the source that's playing now.
             LaunchedEffect(Unit) { if (tvDevice) { kotlinx.coroutines.delay(250); runCatching { pick.requestFocus() } } }
             LazyColumn(state = list) {
-                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex) {
+                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex || s.name == firstSource) {
                     val selected = i == sourceIndex
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 3.dp)
@@ -723,7 +724,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Club and Main (in the order that suits this title), then the backups. */
     private fun order(): List<Int> {
-        val fixed = listOf(firstSource, Sources.second(kind, title?.year), "Mist", "Azute", "Nero", "Flixify", "Vidsrc HD").map { Sources.index(it) }.distinct()
+        val fixed = listOf(firstSource, Sources.first(kind, year), Sources.second(kind, year), "Mist", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
 
@@ -899,7 +900,7 @@ class PlayerActivity : ComponentActivity() {
         Prefetch.title(t, s, e)
         // Like Netflix: the next episode's stream is found now, so it starts the moment this one ends.
         lifecycleScope.launch {
-            val n = party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource
+            val n = party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.first(kind, title?.year)
             val (name, p) = Source.viaHelper(n, kind, id, s, e)?.let { n to it }
                 ?: Source.viaHelper(Sources.second(kind, title?.year), kind, id, s, e)?.let { Sources.second(kind, title?.year) to it } ?: return@launch
             preloaded = Triple("$name:$s:$e", p, SystemClock.uptimeMillis())
