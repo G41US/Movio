@@ -45,7 +45,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -335,7 +334,7 @@ class PlayerActivity : ComponentActivity() {
         if (off != null) playOffline(off) else {
             val t = title
             // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
-            start(Sources.index(firstSource), automatic = true)
+            if (!intent.getBooleanExtra("demo_slow", false)) start(Sources.index(firstSource), automatic = true)
         }
         lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); kotlinx.coroutines.delay(2000) } }
 
@@ -411,7 +410,7 @@ class PlayerActivity : ComponentActivity() {
                         // Never just spin: after 20 s, offer the source list.
                         var slow by remember { mutableStateOf(false) }
                         val sourceButtonFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(20_000); slow = true }
+                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(if (intent.getBooleanExtra("demo_slow", false)) 3_000 else 20_000); slow = true }
                         LaunchedEffect(slow) {
                             if (slow && tvDevice) {
                                 kotlinx.coroutines.delay(120)
@@ -422,11 +421,7 @@ class PlayerActivity : ComponentActivity() {
                             Spacer(Modifier.height(22.dp))
                             Text("This is taking longer than usual", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = jakarta())
                             Spacer(Modifier.height(12.dp))
-                            PrimaryButton(
-                                "Pick a source",
-                                R.drawable.ic_servers,
-                                modifier = Modifier.focusRequester(sourceButtonFocus).focusable()
-                            ) { sourcesOpen = true }
+                            PrimaryButton("Pick a source", R.drawable.ic_servers, Modifier.focusRequester(sourceButtonFocus)) { sourcesOpen = true }
                         }
                     }
                 }
@@ -471,7 +466,6 @@ class PlayerActivity : ComponentActivity() {
                             .background(if (selected) Violet.copy(alpha = .28f) else Color.Transparent)
                             .border(1.dp, if (selected) Violet.copy(alpha = .6f) else Color.Transparent, RoundedCornerShape(12.dp))
                             .clickable { sourcesOpen = false; start(i, automatic = false) }
-                            .focusable()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
