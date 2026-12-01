@@ -527,7 +527,7 @@ export class Stats {
       if (req.method === "POST") {
         const b = await req.json().catch(() => ({}));
         const keep = {};
-        for (const k of ["p", "v", "src", "title", "host", "err", "code", "http", "stage", "c", "ms"]) if (b[k] != null) keep[k] = String(b[k]).slice(0, 300);
+        for (const k of ["p", "v", "src", "title", "host", "err", "code", "http", "stage", "c", "ms"]) if (b[k] != null) keep[k] = String(b[k]).slice(0, 700);
         this.sql.exec(`INSERT INTO diag VALUES (?, ?)`, now, JSON.stringify(keep));
         this.sql.exec(`DELETE FROM diag WHERE at < ?`, now - 14 * 86400e3);
         return new Response(null, { status: 204 });

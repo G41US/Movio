@@ -86,6 +86,10 @@
     if (seen) { send(d.id, 200, new TextEncoder().encode(seen)); return; }
     of.call(window, d.url).then(function (r) {
       return r.arrayBuffer().then(function (b) { send(d.id, r.status, new Uint8Array(b)); });
-    }).catch(function () { try { B.got(d.id, 0, ''); } catch (x) {} });
+    }).catch(function (err) {
+      // Say why: blocked for this page (CORS) or not reachable at all.
+      of.call(window, d.url, { mode: 'no-cors' }).then(function () { B.got(d.id, 0, 'blocked for ' + location.origin + ': ' + err); })
+        .catch(function () { B.got(d.id, 0, 'unreachable: ' + err); });
+    });
   });
 })();

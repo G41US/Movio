@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, if (viaPage) "start (page loaded)" else if (viaChrome) "start (chrome engine)" else "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (page loaded: $pageError)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -807,6 +807,7 @@ class PlayerActivity : ComponentActivity() {
         // video servers behind Cloudflare refuse players that don't connect like a browser.
         val cronet = if (source.name !in Source.HELPED && !source.direct) Net.cronet(this) else null
         viaChrome = cronet != null
+        sentHeaders = headers.entries.joinToString(" ") { (k, v) -> "$k=${v.take(90)}" } + " ua=" + ua.takeLast(40)
         val pageOrigin = headers.entries.firstOrNull { it.key.equals("origin", true) }?.value
         viaPage = source.name in PAGE_LOADED && !fromCache && pageHost.isNotEmpty() && pageOrigin != null
         val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
@@ -938,6 +939,8 @@ class PlayerActivity : ComponentActivity() {
     private var viaChrome = false
     /** Streams the page itself loads for Movio's player (servers that refuse everyone but the page). */
     private var viaPage = false
+    private var pageError = ""
+    private var sentHeaders = 
     private val pageWaits = java.util.concurrent.ConcurrentHashMap<String, (Int, ByteArray?) -> Unit>()
     private val pageIds = java.util.concurrent.atomic.AtomicLong()
 
@@ -1583,6 +1586,7 @@ class PlayerActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun got(id: String, code: Int, data: String) {
+            if (code == 0) pageError = data.take(120)
             pageWaits.remove(id)?.invoke(code, runCatching { android.util.Base64.decode(data, android.util.Base64.DEFAULT) }.getOrNull())
         }
 
