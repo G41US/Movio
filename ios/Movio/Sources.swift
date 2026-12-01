@@ -71,8 +71,8 @@ enum Sources {
     static func second(_ kind: Kind, _ year: String?) -> String { first(kind, year) == "Club" ? "Main" : "Club" }
     /// What plays first: new films (this year or last) start on VIP, then Club and Main; everything else as `first`.
     static func lead(_ kind: Kind, _ year: String?) -> String { names(kind, year)[0] }
-    /// New films: servers 4 and 6 first (HD), then Club, Main and VIP. Everything else: Main, then Club.
-    static func names(_ kind: Kind, _ year: String?) -> [String] { first(kind, year) == "Club" ? ["Server 4", "Server 6", "Club", "Main", "VIP"] : [first(kind, year), second(kind, year)] }
+    /// New films: server 4 and VIP first (HD), then Club and Main; server 6 (often a cinema copy) last. Everything else: Main, then Club.
+    static func names(_ kind: Kind, _ year: String?) -> [String] { first(kind, year) == "Club" ? ["Server 4", "VIP", "Club", "Main", "Server 6"] : [first(kind, year), second(kind, year)] }
     /// Pages that only open for viewers coming from a particular site.
     static func referer(_ name: String) -> String {
         switch name { case "VIP": return "https://flixmovie.cc/"; case "Server 4", "Server 6": return "https://solarmoviesz.org/"; default: return "https://braflix.at/" }

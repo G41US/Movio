@@ -51,8 +51,8 @@ object Sources {
     fun second(kind: Kind, year: String?) = if (first(kind, year) == "Club") "Main" else "Club"
     /** What plays first: new films start on server 4 (HD), everything else as [first]. */
     fun lead(kind: Kind, year: String?) = order(kind, year).first()
-    /** New films: servers 4 and 6 first (HD), then Club, Main and VIP. Everything else: Main, then Club. */
-    fun order(kind: Kind, year: String?) = if (first(kind, year) == "Club") listOf("Server 4", "Server 6", "Club", "Main", "VIP") else listOf(first(kind, year), second(kind, year))
+    /** New films: server 4 and VIP first (HD), then Club and Main; server 6 (often a cinema copy) last. Everything else: Main, then Club. */
+    fun order(kind: Kind, year: String?) = if (first(kind, year) == "Club") listOf("Server 4", "VIP", "Club", "Main", "Server 6") else listOf(first(kind, year), second(kind, year))
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
     fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Server 4", "Server 6" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 
