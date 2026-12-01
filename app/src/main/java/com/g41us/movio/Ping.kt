@@ -54,11 +54,19 @@ object Ping {
         bg.launch {
             runCatching {
                 var http: Int? = null; var e: Throwable? = err
-                while (e != null) { if (e is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) http = e.responseCode; e = e.cause }
+                var detail = ""
+                while (e != null) {
+                    if (e is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                        http = e.responseCode
+                        detail = " | url=" + e.dataSpec.uri.toString().take(140) + " | sent=" + e.dataSpec.httpRequestHeaders.keys.joinToString(",") +
+                            " | server=" + e.headerFields.entries.filter { it.key != null }.joinToString(";") { "${it.key}:${it.value.firstOrNull()?.take(40)}" }.take(300)
+                    }
+                    e = e.cause
+                }
                 val code = (err as? androidx.media3.common.PlaybackException)?.errorCodeName
                 val msg = generateSequence(err) { it.cause }.take(4).joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: ""}" }
                 val body = JSONObject().put("p", platform(app)).put("v", BuildConfig.VERSION_NAME).put("src", src).put("title", title).put("stage", stage)
-                    .put("host", url?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: "").put("err", msg).put("code", code ?: "").put("ms", ms)
+                    .put("host", url?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: "").put("err", (msg + detail).take(900)).put("code", code ?: "").put("ms", ms)
                     .apply { if (http != null) put("http", http) }.toString()
                 val h = URL("$HELPER/diag").openConnection() as HttpURLConnection
                 h.requestMethod = "POST"; h.doOutput = true; h.connectTimeout = 8000; h.readTimeout = 8000

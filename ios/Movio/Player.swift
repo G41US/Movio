@@ -201,7 +201,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         let url = src.url(title.kind, title.id, season, episode)
         pageHost = url.host ?? ""
         var r = URLRequest(url: url)
-        r.setValue(src.name == "VIP" ? "https://flixmovie.cc/" : "https://braflix.at/", forHTTPHeaderField: "Referer")   // VIP expects FlixMovie
+        r.setValue(Sources.referer(src.name), forHTTPHeaderField: "Referer")
         web.load(r)
         if src.web { showPage(); return }
         Task {
@@ -365,7 +365,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             status = I18n.f("{1} doesn't have this one. Trying another source…", source.name)
             auto = true; autoTried = 0
         }
-        if auto && autoTried < 7, let next = Sources.order(title.kind, title.year).first(where: { !failedSources.contains($0) }) {
+        if auto && autoTried < 9, let next = Sources.order(title.kind, title.year).first(where: { !failedSources.contains($0) }) {
             autoTried += 1
             start(next, automatic: true)
             return
@@ -389,7 +389,14 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
 
     // MARK: Page guard: no pop-ups, no redirects to ad sites
 
-    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? { nil }
+    /// Ad windows open (some players won't play until theirs has) but are never shown, and close at once.
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
+        let sink = WKWebView(frame: .zero, configuration: c)
+        sinks.append(sink)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in sink.stopLoading(); self?.sinks.removeAll { $0 === sink } }
+        return sink
+    }
+    private var sinks: [WKWebView] = []
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         let main = navigationAction.targetFrame?.isMainFrame ?? true
@@ -1118,7 +1125,7 @@ struct PlayerScreen: View {
                         switch p {
                         case .subtitles: subtitleRows
                         case .sources:
-                            ForEach(Array(Sources.all.enumerated()).filter { !$0.element.hidden || $0.offset == m.sourceIndex || $0.element.name == Sources.lead(m.title.kind, m.title.year) }, id: \.offset) { i, src in
+                            ForEach(Array(Sources.all.enumerated()).filter { !$0.element.hidden || $0.offset == m.sourceIndex || Sources.names(m.title.kind, m.title.year).prefix(3).contains($0.element.name) }, id: \.offset) { i, src in
                                 row(src.name, on: i == m.sourceIndex) { m.pick(i); panel = nil }
                             }
                         case .episodes:

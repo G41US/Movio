@@ -274,6 +274,8 @@ class PlayerActivity : ComponentActivity() {
         }
 
         intent.getStringExtra("party")?.takeIf { it.length == 4 }?.let { startParty(it, intent.getBooleanExtra("host", false)) }
+        // Movio's player shares the page's cookies, both ways, like the page's own player would.
+        if (java.net.CookieHandler.getDefault() !is WebCookies) java.net.CookieHandler.setDefault(WebCookies())
         val root = FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) }
         webView = WebView(this)
         playerView = PlayerView(this).apply {
@@ -461,7 +463,7 @@ class PlayerActivity : ComponentActivity() {
             // Remote: start on the source that's playing now.
             LaunchedEffect(Unit) { if (tvDevice) { kotlinx.coroutines.delay(250); runCatching { pick.requestFocus() } } }
             LazyColumn(state = list) {
-                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex || s.name == firstSource) {
+                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex || s.name in Sources.order(kind, year).take(3)) {
                     val selected = i == sourceIndex
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 3.dp)
@@ -587,11 +589,14 @@ class PlayerActivity : ComponentActivity() {
         webView.onResume()
         webView.visibility = View.VISIBLE
         // VIP is FlixMovie's player and expects to be opened from there; the rest are happy with any site.
-        webView.loadUrl(url, mapOf("Referer" to if (source.name == "VIP") "https://flixmovie.cc/" else "https://braflix.at/"))
+        webView.loadUrl(url, mapOf("Referer" to Sources.referer(source.name)))
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
-        listOf(2_500L, 5_000L, 8_000L).forEach { d -> main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) tapCentre() }, d) }
-        main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) { Ping.problem(this, source.name, name, "no stream found on the page", null); sourceFailed() } }, 12_000)
+        // Players that open an ad window on the first press and only play on the next one get a few more presses and more time.
+        val gated = source.name in setOf("Server 4", "Server 6", "VIP")
+        (if (gated) listOf(2_500L, 5_000L, 8_000L, 11_000L, 14_000L, 18_000L, 22_000L) else listOf(2_500L, 5_000L, 8_000L))
+            .forEach { d -> main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) tapCentre() }, d) }
+        main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) { Ping.problem(this, source.name, name, "no stream found on the page", null); sourceFailed() } }, if (gated) 26_000 else 12_000)
         // However it's going, one source gets 35 s at most before the next one is tried.
         refusals = 0
         main.postDelayed({ if (token == attempt && phase == Phase.FINDING) { Ping.problem(this, source.name, name, "gave up after 35 s", trying?.url); trying = null; exo.stop(); sourceFailed() } }, 35_000)
@@ -606,7 +611,7 @@ class PlayerActivity : ComponentActivity() {
             Toast.makeText(this, tf("{1} doesn't have this one. Trying another source…", source.name), Toast.LENGTH_SHORT).show()
             auto = true; autoTried = 0
         }
-        if (auto && autoTried < 7) {
+        if (auto && autoTried < 9) {
             autoTried++
             val next = order().firstOrNull { it !in failedSources }
             if (next != null) { start(next, automatic = true); return }
@@ -731,7 +736,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Club and Main (in the order that suits this title), then the backups. */
     private fun order(): List<Int> {
-        val fixed = listOf(firstSource, Sources.first(kind, year), Sources.second(kind, year), "Mist", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
+        val fixed = Sources.order(kind, year) + listOf("Mist", "Azute", "Nero", "Flixify").map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
 
@@ -789,13 +794,12 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun play(s: Stream) {
-        val cookie = CookieManager.getInstance().getCookie(s.url)
-        val headers = s.headers.filterKeys { k -> k.lowercase() in setOf("referer", "origin", "user-agent", "accept-language") }.toMutableMap()
+        // Everything the page itself sent for this stream (cookies travel through the shared cookie jar).
+        val headers = s.headers.filterKeys { k -> k.lowercase() !in setOf("range", "host", "content-length", "accept-encoding", "connection", "cookie") }.toMutableMap()
         // The page's own requests carry an Origin (the frame's site); some video servers refuse requests without it.
         if (headers.keys.none { it.equals("origin", true) }) headers.entries.firstOrNull { it.key.equals("referer", true) }?.value
             ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }?.takeIf { it.scheme != null && it.host != null }
             ?.let { headers["Origin"] = "${it.scheme}://${it.host}" }
-        if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
         val ua = headers.remove("User-Agent") ?: headers.remove("user-agent") ?: webView.settings.userAgentString
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(ua)
@@ -1579,8 +1583,9 @@ class PlayerActivity : ComponentActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            setSupportMultipleWindows(false)
-            javaScriptCanOpenWindowsAutomatically = false
+            // Ad windows open (some players won't play until theirs has) but are never shown and close at once.
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
             setSupportZoom(false)
             userAgentString = userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
         }
@@ -1651,6 +1656,18 @@ class PlayerActivity : ComponentActivity() {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
+                val sink = WebView(this@PlayerActivity)
+                sink.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = true
+                }
+                (resultMsg?.obj as? WebView.WebViewTransport)?.webView = sink
+                resultMsg?.sendToTarget()
+                main.postDelayed({ runCatching { sink.stopLoading(); sink.destroy() } }, 1500)
+                // …then press play again, as you would after closing the ad tab.
+                main.postDelayed({ if (phase == Phase.FINDING && trying == null) tapCentre() }, 1800)
+                return true
+            }
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                 if (customView != null) return
                 customView = view

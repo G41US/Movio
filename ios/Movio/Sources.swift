@@ -9,6 +9,7 @@ struct StreamSource: Hashable {
     var hidden = false
 
     func url(_ kind: Kind, _ id: Int, _ s: Int, _ e: Int) -> URL {
+        if name == "Server 6" { return URL(string: kind == .movie ? "\(base)/\(id)" : "\(base)/\(id)/\(s)/\(e)")! }
         if kind == .movie { return URL(string: "\(base)/movie/\(id)" + query(movie: true))! }
         if name == "Club" { return URL(string: "\(base)/tv/\(id)-\(s)-\(e)")! }
         return URL(string: "\(base)/tv/\(id)/\(s)/\(e)" + query(movie: false))!
@@ -17,6 +18,7 @@ struct StreamSource: Hashable {
     private func query(movie: Bool) -> String {
         switch name {
         case "Vix": return "?autoplay=true"
+        case "Server 4": return "?autoPlay=true"
         case "Braflix": return movie ? "" : "?autonext=1&ds_lang=en"
         default: return ""
         }
@@ -54,6 +56,9 @@ enum Sources {
         StreamSource(name: "Azute", base: "https://vidrock.to", hidden: true),
         StreamSource(name: "Flixify", base: "https://vidflix.club", hidden: true),
         // FlixMovie's VIP server: tried first for films still in cinemas (it plays in Movio's player).
+        // New films in HD (the servers 4 and 6 of solarmoviesz.org), caught from their page into Movio's player.
+        StreamSource(name: "Server 4", base: "https://ythd.org/embed", hidden: true),
+        StreamSource(name: "Server 6", base: "https://cinemaos.tech/player", hidden: true),
         StreamSource(name: "VIP", base: "https://embed.vidsrc.si/embed", hidden: true),
     ]
 
@@ -65,7 +70,13 @@ enum Sources {
     }
     static func second(_ kind: Kind, _ year: String?) -> String { first(kind, year) == "Club" ? "Main" : "Club" }
     /// What plays first: new films (this year or last) start on VIP, then Club and Main; everything else as `first`.
-    static func lead(_ kind: Kind, _ year: String?) -> String { first(kind, year) == "Club" ? "VIP" : first(kind, year) }
+    static func lead(_ kind: Kind, _ year: String?) -> String { first(kind, year) }
+    /// New films: Club, then servers 4 and 6, then Main and VIP.
+    static func names(_ kind: Kind, _ year: String?) -> [String] { first(kind, year) == "Club" ? ["Club", "Server 4", "Server 6", "Main", "VIP"] : [first(kind, year), second(kind, year)] }
+    /// Pages that only open for viewers coming from a particular site.
+    static func referer(_ name: String) -> String {
+        switch name { case "VIP": return "https://flixmovie.cc/"; case "Server 4", "Server 6": return "https://solarmoviesz.org/"; default: return "https://braflix.at/" }
+    }
 
     /// Tried in order when a source can't play a title.
     static let fallback: [Int] = Array(all.indices.filter { !all[$0].web }.prefix(9))
@@ -82,7 +93,7 @@ enum Sources {
     /// Club and Main (in the order that suits this title), then the backups.
     static func order(_ kind: Kind, _ year: String? = nil) -> [Int] {
         var fixed: [Int] = []
-        for n in [lead(kind, year), first(kind, year), second(kind, year), "Mist", "Azute", "Nero", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
+        for n in names(kind, year) + ["Mist", "Azute", "Nero", "Flixify"] { let i = index(n); if !fixed.contains(i) { fixed.append(i) } }
         return fixed + fastest.filter { !fixed.contains($0) }
     }
 
