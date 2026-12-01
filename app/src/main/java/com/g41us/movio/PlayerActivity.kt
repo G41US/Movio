@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (caught first)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (caught first: ${caught.keys.joinToString { it.take(60) }})" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -955,10 +955,11 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun fetchFirst(request: WebResourceRequest, host: String, path: String): WebResourceResponse? {
         if (source.name !in PAGE_LOADED || phase != Phase.FINDING) return null
-        caughtHost?.let { return if (host == it) WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null }
         if (request.method != "GET" || request.isForMainFrame || sameSite(host, pageHost) || "cloudflare" in host || staticFile.containsMatchIn(path)) return null
         val sent = request.requestHeaders.orEmpty()
         if (sent.entries.any { it.key.equals("accept", true) && (it.value.contains("text/html") || it.value.startsWith("image/")) }) return null
+        // Playlist caught: the page loads nothing more (its next playlists and video parts may sit on other servers).
+        if (caughtHost != null) return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         val u = request.url.toString()
         return runCatching {
             val c = (Net.cronet(this)?.openConnection(java.net.URL(u)) ?: java.net.URL(u).openConnection()) as java.net.HttpURLConnection
