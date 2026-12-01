@@ -738,6 +738,7 @@ class PlayerActivity : ComponentActivity() {
     private fun showWeb(reload: Boolean) {
         if (phase == Phase.NATIVE) savePosition()
         exo.pause()
+        webView.evaluateJavascript("try{window.postMessage('movio-unmute','*')}catch(e){}", null)
         playerView.visibility = View.GONE
         if (reload) {
             if (source.direct) { start(Sources.fallbackOrder.first(), automatic = false); return }
@@ -756,6 +757,8 @@ class PlayerActivity : ComponentActivity() {
     private fun onCandidate(s: Stream) {
         if (s.url in rejected || candidates.any { it.url == s.url }) return
         candidates.add(s)
+        // Movio's player takes it from here: the hidden page mustn't keep playing (and be heard) underneath.
+        if (phase != Phase.WEB) webView.evaluateJavascript("try{window.postMessage('movio-mute','*')}catch(e){}", null)
         if (trying == null && phase != Phase.NATIVE) tryNext()
     }
 
@@ -768,6 +771,13 @@ class PlayerActivity : ComponentActivity() {
             kotlinx.coroutines.withTimeoutOrNull(1_200) { subtitleJob?.join() }
             if (token == attempt && trying == next) play(next)
         }
+        // Never stuck on "Almost ready": a stream that hasn't started in 15 s is dropped for the next one, or the next source.
+        main.postDelayed({
+            if (token == attempt && trying == next && phase != Phase.NATIVE && phase != Phase.WEB) {
+                rejected.add(next.url); trying = null; exo.stop()
+                if (candidates.any { it.url !in rejected }) tryNext() else sourceFailed()
+            }
+        }, 16_000)
     }
 
     private fun play(s: Stream) {

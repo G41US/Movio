@@ -233,7 +233,17 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         guard let next = candidates.sorted(by: { $0.hls && !$1.hls }).first(where: { !rejected.contains($0.url.absoluteString) }) else { trying = nil; return }
         trying = (next.url, next.page)
         status = "Almost ready"
+        // Movio's player takes it from here: the hidden page mustn't keep playing underneath.
+        web.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){m.muted=true;try{m.pause()}catch(e){}})", completionHandler: nil)
         Task { await play(next.url, page: next.page) }
+        // Never stuck on "Almost ready": a stream that hasn't started in 15 s is dropped for the next one, or the next source.
+        let token = attempt, url = next.url
+        Task {
+            try? await Task.sleep(nanoseconds: 16_000_000_000)
+            guard token == attempt, trying?.url == url, phase == .finding else { return }
+            rejected.insert(url.absoluteString); trying = nil; player.pause()
+            if candidates.contains(where: { !rejected.contains($0.url.absoluteString) }) { tryNext() } else { sourceFailed() }
+        }
     }
 
     private func play(_ url: URL, page: String) async {

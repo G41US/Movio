@@ -50,3 +50,15 @@
     },
   });
 })();
+
+/* Movio's own player has the stream: silence this page's media in every frame (and frames inside it).
+ * "movio-unmute" undoes it when the page itself is shown. */
+(function () {
+  var muted = false;
+  function hush() { try { document.querySelectorAll('video,audio').forEach(function (m) { m.muted = true; try { m.pause(); } catch (e) {} }); } catch (e) {} }
+  function pass(msg) { try { for (var i = 0; i < window.frames.length; i++) window.frames[i].postMessage(msg, '*'); } catch (e) {} }
+  window.addEventListener('message', function (e) {
+    if (e.data === 'movio-mute') { if (!muted) { muted = true; hush(); setInterval(function () { if (muted) hush(); }, 700); } pass('movio-mute'); }
+    else if (e.data === 'movio-unmute') { muted = false; try { document.querySelectorAll('video,audio').forEach(function (m) { m.muted = false; }); } catch (x) {} pass('movio-unmute'); }
+  });
+})();
