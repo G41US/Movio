@@ -118,8 +118,6 @@ import java.io.ByteArrayInputStream
 class PlayerActivity : ComponentActivity() {
 
     companion object {
-        /** Sources whose video servers only answer the page itself. */
-        val PAGE_LOADED = setOf("Server 4", "Server 6", "VIP")
         /** [party]: a watch party's code (the player follows everyone in it); [host] if you started it. */
         fun start(context: Context, t: Title, season: Int, episode: Int, offline: String? = null, party: String? = null, host: Boolean = false) {
             Store.get(context).watched(t, season, episode)
@@ -263,7 +261,11 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (page loaded: $pageError)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    val t = trying
+                    val seen = t?.let { pageRequests[it.url] }
+                    // The page's own request for this file showed up after we started: try again sending exactly that.
+                    if (phase != Phase.NATIVE && t != null && seen != null && seen != t.headers) { trying = t.copy(headers = seen); play(trying!!); return }
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -797,9 +799,9 @@ class PlayerActivity : ComponentActivity() {
 
     private fun play(s: Stream) {
         // Everything the page itself sent for this stream (cookies travel through the shared cookie jar).
-        val headers = s.headers.filterKeys { k -> k.lowercase() !in setOf("range", "host", "content-length", "accept-encoding", "connection", "cookie") }.toMutableMap()
+        val headers = (pageRequests[s.url] ?: s.headers).filterKeys { k -> k.lowercase() !in setOf("range", "host", "content-length", "accept-encoding", "connection", "cookie") }.toMutableMap()
         // The page's own requests carry an Origin (the frame's site); some video servers refuse requests without it.
-        if (headers.keys.none { it.equals("origin", true) }) headers.entries.firstOrNull { it.key.equals("referer", true) }?.value
+        if (pageRequests[s.url] == null && headers.keys.none { it.equals("origin", true) }) headers.entries.firstOrNull { it.key.equals("referer", true) }?.value
             ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }?.takeIf { it.scheme != null && it.host != null }
             ?.let { headers["Origin"] = "${it.scheme}://${it.host}" }
         val ua = headers.remove("User-Agent") ?: headers.remove("user-agent") ?: webView.settings.userAgentString
@@ -807,9 +809,7 @@ class PlayerActivity : ComponentActivity() {
         // video servers behind Cloudflare refuse players that don't connect like a browser.
         val cronet = if (source.name !in Source.HELPED && !source.direct) Net.cronet(this) else null
         viaChrome = cronet != null
-        sentHeaders = headers.entries.joinToString(" ") { (k, v) -> "$k=${v.take(90)}" } + " ua=" + ua.takeLast(40)
-        val pageOrigin = headers.entries.firstOrNull { it.key.equals("origin", true) }?.value
-        viaPage = source.name in PAGE_LOADED && !fromCache && pageHost.isNotEmpty() && pageOrigin != null
+        sentHeaders = (if (pageRequests[s.url] != null) "as page: " else "") + headers.entries.joinToString(" ") { (k, v) -> "$k=${v.take(90)}" }
         val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
             CookieManager.getInstance().getCookie(s.url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
             androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, java.util.concurrent.Executors.newFixedThreadPool(4))
@@ -821,9 +821,6 @@ class PlayerActivity : ComponentActivity() {
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
-        val load: androidx.media3.datasource.DataSource.Factory =
-            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(pageOrigin!!, android.net.Uri.parse(s.url).host, ::pageFetch, androidx.media3.datasource.DefaultDataSource.Factory(this, http).createDataSource()) }
-            else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val pageTracks = pageSubs.filter { u -> subtitleTracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
         val subs = (subtitleTracks + pageTracks).map { t ->
             val local = shiftedSubs[t.url]
@@ -839,10 +836,10 @@ class PlayerActivity : ComponentActivity() {
             .build()
         if (s.url != speechUrl) { speechUrl = s.url; speech.reset(); fitFor.clear() }
         speech.seeked(0)
-        exo.setMediaSource(DefaultMediaSourceFactory(load).createMediaSource(item))
+        exo.setMediaSource(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http)).createMediaSource(item))
         exo.prepare()
         lastHeaders = headers
-        previewSource = { DefaultMediaSourceFactory(load).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
+        previewSource = { DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http)).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
         releasePreview()
     }
 
@@ -894,16 +891,13 @@ class PlayerActivity : ComponentActivity() {
         failedSources.remove(sourceIndex)
         // A show only remembers a source you picked yourself, so it keeps starting on Club.
         if (offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
-        if (offlineId == null && !viaPage) saveLink(s)
+        if (offlineId == null) saveLink(s)
         reconnects = 0
         controlsVisible = true
         placeSubtitles()
-        // A page-loaded stream needs its page kept open (hidden and silent) for as long as it plays.
-        if (!viaPage) {
-            webView.stopLoading()
-            webView.loadUrl("about:blank")
-            webView.onPause()
-        }
+        webView.stopLoading()
+        webView.loadUrl("about:blank")
+        webView.onPause()
         webView.visibility = View.INVISIBLE
     }
 
@@ -937,19 +931,9 @@ class PlayerActivity : ComponentActivity() {
     }
     private var refusals = 0
     private var viaChrome = false
-    /** Streams the page itself loads for Movio's player (servers that refuse everyone but the page). */
-    private var viaPage = false
-    private var pageError = ""
     private var sentHeaders = ""
-    private val pageWaits = java.util.concurrent.ConcurrentHashMap<String, (Int, ByteArray?) -> Unit>()
-    private val pageIds = java.util.concurrent.atomic.AtomicLong()
-
-    private fun pageFetch(url: String, origin: String, done: (Int, ByteArray?) -> Unit) {
-        val id = pageIds.incrementAndGet().toString()
-        pageWaits[id] = done
-        val msg = org.json.JSONObject().put("t", "movio-fetch").put("id", id).put("url", url).put("origin", origin)
-        main.post { webView.evaluateJavascript("try{window.postMessage($msg,'*')}catch(e){}", null) }
-    }
+    /** What the page itself sent for each file it loaded: its own player gets in where Movio's is refused. */
+    private val pageRequests = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
 
     /** Near the end of an episode: get the next one's subtitles, intro times and episode list ready. */
     private var preparedNext = ""
@@ -1585,12 +1569,6 @@ class PlayerActivity : ComponentActivity() {
         fun stream(url: String, page: String) = found(url, page, hls = true)
 
         @JavascriptInterface
-        fun got(id: String, code: Int, data: String) {
-            if (code == 0) pageError = data.take(120)
-            pageWaits.remove(id)?.invoke(code, runCatching { android.util.Base64.decode(data, android.util.Base64.DEFAULT) }.getOrNull())
-        }
-
-        @JavascriptInterface
         fun video(url: String, page: String) = found(url, page, hls = false)
 
         @JavascriptInterface
@@ -1665,6 +1643,8 @@ class PlayerActivity : ComponentActivity() {
                 if (!sameSite(host, pageHost) && AdBlock.blocks(host)) return empty
                 val u = uri.toString()
                 val path = (uri.path ?: "").lowercase()
+                if (pageRequests.size > 400) pageRequests.clear()
+                request.requestHeaders?.takeIf { it.isNotEmpty() }?.let { pageRequests[u] = it }
                 if ((path.endsWith(".vtt") || path.endsWith(".srt")) && !AdBlock.blocks(host)) main.post { if (phase == Phase.FINDING) pageSubs.add(u) }
                 // A page handing over a plain video file (e.g. Vidsrc HD's "dash-proxy?url=….mp4").
                 if (u.contains("proxy?url=", ignoreCase = true) && u.contains(".mp4", ignoreCase = true)) {
