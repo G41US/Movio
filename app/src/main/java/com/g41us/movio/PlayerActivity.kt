@@ -1564,7 +1564,8 @@ class PlayerActivity : ComponentActivity() {
             if (AdBlock.blocks(host)) return
             val p = android.net.Uri.parse(page)
             val origin = "${p.scheme}://${p.host}"
-            val headers = mapOf("Referer" to "$origin/", "Origin" to origin)
+            // The full page address, pass and all (as the iPhone sends): some video servers check it and refuse the bare site.
+            val headers = mapOf("Referer" to page, "Origin" to origin)
             main.post { val token = attempt; if (phase == Phase.FINDING || phase == Phase.WEB) if (token == attempt) onCandidate(Stream(url, headers, hls)) }
         }
     }
