@@ -409,12 +409,23 @@ class PlayerActivity : ComponentActivity() {
                         Text(status, color = Soft, fontSize = 13.sp, style = jakarta())
                         // Never just spin: after 20 s, offer the source list.
                         var slow by remember { mutableStateOf(false) }
+                        val sourceButtonFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                         LaunchedEffect(Unit) { kotlinx.coroutines.delay(20_000); slow = true }
+                        LaunchedEffect(slow) {
+                            if (slow && tvDevice) {
+                                kotlinx.coroutines.delay(120)
+                                runCatching { sourceButtonFocus.requestFocus() }
+                            }
+                        }
                         if (slow) {
                             Spacer(Modifier.height(22.dp))
                             Text("This is taking longer than usual", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = jakarta())
                             Spacer(Modifier.height(12.dp))
-                            PrimaryButton("Pick a source", R.drawable.ic_servers) { sourcesOpen = true }
+                            PrimaryButton(
+                                "Pick a source",
+                                R.drawable.ic_servers,
+                                modifier = Modifier.focusRequester(sourceButtonFocus).focusable()
+                            ) { sourcesOpen = true }
                         }
                     }
                 }
@@ -459,6 +470,7 @@ class PlayerActivity : ComponentActivity() {
                             .background(if (selected) Violet.copy(alpha = .28f) else Color.Transparent)
                             .border(1.dp, if (selected) Violet.copy(alpha = .6f) else Color.Transparent, RoundedCornerShape(12.dp))
                             .clickable { sourcesOpen = false; start(i, automatic = false) }
+                            .focusable()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
