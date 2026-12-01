@@ -13,8 +13,13 @@ import java.util.concurrent.TimeUnit
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PageDataSource(
     private val origin: String,
+    private val streamHost: String?,
     private val fetch: (url: String, origin: String, done: (Int, ByteArray?) -> Unit) -> Unit,
+,
+    /** Files from other servers (subtitles and such) load the usual way. */
+    private val other: androidx.media3.datasource.DataSource,
 ) : BaseDataSource(true) {
+    private var delegated = false
     private var uri: Uri? = null
     private var body = ByteArray(0)
     private var at = 0
@@ -22,6 +27,7 @@ class PageDataSource(
     private var started = false
 
     override fun open(dataSpec: DataSpec): Long {
+        if (dataSpec.uri.host != streamHost) { delegated = true; return other.open(dataSpec) }
         uri = dataSpec.uri
         transferInitializing(dataSpec)
         val done = CountDownLatch(1)
@@ -42,6 +48,7 @@ class PageDataSource(
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (delegated) return other.read(buffer, offset, length)
         if (length == 0) return 0
         if (at >= end) return C.RESULT_END_OF_INPUT
         val n = minOf(length, end - at)
@@ -51,9 +58,10 @@ class PageDataSource(
         return n
     }
 
-    override fun getUri(): Uri? = uri
+    override fun getUri(): Uri? = if (delegated) other.uri else uri
 
     override fun close() {
+        if (delegated) { delegated = false; other.close(); return }
         if (started) transferEnded()
         started = false
         uri = null

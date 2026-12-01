@@ -809,9 +809,6 @@ class PlayerActivity : ComponentActivity() {
         viaChrome = cronet != null
         val pageOrigin = headers.entries.firstOrNull { it.key.equals("origin", true) }?.value
         viaPage = source.name in PAGE_LOADED && !fromCache && pageHost.isNotEmpty() && pageOrigin != null
-        val load: androidx.media3.datasource.DataSource.Factory =
-            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(pageOrigin!!, ::pageFetch) }
-            else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
             CookieManager.getInstance().getCookie(s.url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
             androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, java.util.concurrent.Executors.newFixedThreadPool(4))
@@ -823,6 +820,9 @@ class PlayerActivity : ComponentActivity() {
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
+        val load: androidx.media3.datasource.DataSource.Factory =
+            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(pageOrigin!!, android.net.Uri.parse(s.url).host, ::pageFetch, androidx.media3.datasource.DefaultDataSource.Factory(this, http).createDataSource()) }
+            else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val pageTracks = pageSubs.filter { u -> subtitleTracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
         val subs = (subtitleTracks + pageTracks).map { t ->
             val local = shiftedSubs[t.url]
