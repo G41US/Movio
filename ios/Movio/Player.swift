@@ -510,6 +510,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             Task { episodes = (try? await TMDB.episodes(title.id, season)) ?? [] }
         } else { episode += 1 }
         failedSources = []; autoTried = 0
+        runtime = nil  // the last episode's length would make this one look like the wrong title
         Task { runtime = await TMDB.runtime(title.kind, title.id, season, episode) }
         loadSubtitles()
         loadSegments()
@@ -521,6 +522,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         savePosition()
         episode = e
         failedSources = []; autoTried = 0
+        runtime = nil  // the last episode's length would make this one look like the wrong title
         Task { runtime = await TMDB.runtime(title.kind, title.id, season, episode) }
         loadSubtitles()
         loadSegments()
@@ -755,6 +757,7 @@ final class PlayerModel: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         if s != season { season = s; Task { episodes = (try? await TMDB.episodes(title.id, s)) ?? [] } }
         episode = e
         failedSources = []; autoTried = 0; partySynced = false
+        runtime = nil  // the last episode's length would make this one look like the wrong title
         Task { runtime = await TMDB.runtime(title.kind, title.id, season, episode) }
         loadSubtitles()
         loadSegments()

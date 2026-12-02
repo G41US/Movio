@@ -205,6 +205,21 @@ class PlayerActivity : ComponentActivity() {
     @Volatile private var pageHost = ""
 
     private val source get() = Sources.all[sourceIndex]
+    /** The expected length of what's playing now (each episode has its own), to spot a source playing the wrong title. */
+    private fun loadRuntime() {
+        runtimeMs = 0L
+        val s0 = season; val e0 = episode
+        lifecycleScope.launch {
+            val r = try {
+                val t = title ?: Title(id, kind, name, "", null, null, null, 0.0)
+                if (kind == Kind.MOVIE) (Tmdb.details(t).runtime ?: 0) * 60_000L
+                else (Tmdb.episodes(id, s0).firstOrNull { it.number == e0 }?.runtime ?: 0) * 60_000L
+            } catch (_: Exception) { 0L }
+            if (s0 == season && e0 == episode) runtimeMs = r
+        }
+    }
+    /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
+    private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
     private val year get() = title?.year ?: intent.getStringExtra("year")
     private val firstSource get() = Sources.lead(kind, year)
 
@@ -244,13 +259,7 @@ class PlayerActivity : ComponentActivity() {
         offlineId = intent.getStringExtra("offline")
         subSizeState = store.subSize; subStyleState = store.subStyle; subColorState = store.subColor; art = intent.getStringExtra("art")
         if (kind == Kind.TV) lifecycleScope.launch { loadEpisodeInfo() }
-        lifecycleScope.launch {
-            runtimeMs = try {
-                val t = title ?: Title(id, kind, name, "", null, null, null, 0.0)
-                if (kind == Kind.MOVIE) (Tmdb.details(t).runtime ?: 0) * 60_000L
-                else (Tmdb.episodes(id, season).firstOrNull { it.number == episode }?.runtime ?: 0) * 60_000L
-            } catch (_: Exception) { 0L }
-        }
+        loadRuntime()
 
         // Our audio tap (for lining up subtitles) goes first in the audio chain.
         val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
@@ -991,9 +1000,9 @@ class PlayerActivity : ComponentActivity() {
         Prefetch.title(t, s, e)
         // Like Netflix: the next episode's stream is found now, so it starts the moment this one ends.
         lifecycleScope.launch {
-            val n = party?.st?.src?.takeIf { it.isNotBlank() } ?: Sources.first(kind, title?.year)
-            val (name, p) = Source.viaHelper(n, kind, id, s, e)?.let { n to it }
-                ?: Source.viaHelper(Sources.second(kind, title?.year), kind, id, s, e)?.let { Sources.second(kind, title?.year) to it } ?: return@launch
+            // The source playing this episode first (the next one starts there), then the usual two.
+            val (name, p) = listOf(keepSource, Sources.first(kind, title?.year), Sources.second(kind, title?.year)).distinct()
+                .firstNotNullOfOrNull { n -> Source.viaHelper(n, kind, id, s, e)?.let { n to it } } ?: return@launch
             preloaded = Triple("$name:$s:$e", p, SystemClock.uptimeMillis())
         }
     }
@@ -1011,7 +1020,8 @@ class PlayerActivity : ComponentActivity() {
         failedSources.clear()
         autoTried = 0
         partyEpisode()
-        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource), automatic = true, save = false)
+        loadRuntime()
+        start(Sources.index(keepSource), automatic = true, save = false)
     }
 
     private var smartPending: (() -> Unit)? = null
@@ -1050,7 +1060,8 @@ class PlayerActivity : ComponentActivity() {
         runSmart()
         failedSources.clear(); autoTried = 0
         partyEpisode()
-        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource), automatic = true, save = false)
+        loadRuntime()
+        start(Sources.index(keepSource), automatic = true, save = false)
     }
 
     /** Plays a finished download straight from the phone. */
@@ -1399,7 +1410,8 @@ class PlayerActivity : ComponentActivity() {
         updateLabel()
         title?.let { store.watched(it, season, episode) }
         failedSources.clear(); autoTried = 0; partySynced = false
-        start(Sources.index(party?.st?.src?.takeIf { it.isNotBlank() } ?: firstSource), automatic = true, save = false)
+        loadRuntime()
+        start(Sources.index(keepSource), automatic = true, save = false)
     }
 
     private fun applyLowData() {
