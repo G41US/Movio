@@ -47,6 +47,7 @@ jobs:
             sleep 6
             adb shell am force-stop com.g41us.movio
             adb shell "run-as com.g41us.movio sh -c 'mkdir -p shared_prefs; echo \"<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\" standalone=\\\"yes\\\" ?><map><boolean name=\\\"setup_done\\\" value=\\\"true\\\" /><string name=\\\"lang\\\">en</string><string name=\\\"sub_lang\\\">en</string><string name=\\\"name\\\">Marvelous</string></map>\" > shared_prefs/movio_profile.xml'"
+            echo PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiIHN0YW5kYWxvbmU9InllcyIgPz48bWFwPjxzdHJpbmcgbmFtZT0iY29udGludWUiPlt7JnF1b3Q7aWQmcXVvdDs6IDEzOTksICZxdW90O2tpbmQmcXVvdDs6ICZxdW90O1RWJnF1b3Q7LCAmcXVvdDtuYW1lJnF1b3Q7OiAmcXVvdDtHYW1lIG9mIFRocm9uZXMmcXVvdDssICZxdW90O292ZXJ2aWV3JnF1b3Q7OiAmcXVvdDsmcXVvdDssICZxdW90O3Bvc3RlciZxdW90OzogJnF1b3Q7LzFYUzFvcUw4OW9wZm5iTGw4V25aWTFPMXVKeC5qcGcmcXVvdDssICZxdW90O2JhY2tkcm9wJnF1b3Q7OiAmcXVvdDsvelpxcEFYeFZTQnR4VjlxUEJjc2NmWEJjTDJ3LmpwZyZxdW90OywgJnF1b3Q7eWVhciZxdW90OzogJnF1b3Q7MjAxMSZxdW90OywgJnF1b3Q7cmF0aW5nJnF1b3Q7OiA4LjQsICZxdW90O3MmcXVvdDs6IDEsICZxdW90O2UmcXVvdDs6IDN9XTwvc3RyaW5nPjwvbWFwPg== | base64 -d | adb shell "run-as com.g41us.movio sh -c 'cat > shared_prefs/movio_store.xml'"
             adb shell am start -n com.g41us.movio/.MainActivity
             sleep 28
             adb exec-out screencap -p > shots/1_home.png
