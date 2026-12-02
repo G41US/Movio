@@ -427,12 +427,21 @@ export default {
         // English (or the film's own language) first, then the sharpest picture, then the finder's own rating.
         const lang = (x) => (/english|original/i.test(x.language || "") || !x.language ? 1 : 0);
         all.sort((a, b) => lang(b) - lang(a) || (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0) || (b.rating || 0) - (a.rating || 0));
-        // (Its pass-through refuses data-centre addresses, this helper's included, so the viewer's own device is the
-        // only one that can check a link: if the best one fails there, Movio moves on to the next source.)
-        const best = all[0];
-        if (!best) return json200({ ok: false });
-        return json200({ ok: true, url: best.url + (best.type === "mp4" ? "#mp4" : ""), quality: best.quality || "", tracks: [],
-          ...(url.searchParams.has("why") ? { why: all.map((x) => `${x.provider} ${x.quality} ${x.type} ${x.language || ""}`) } : {}) });
+        // Its own pass-through only serves its own sites, so each link is fetched from where it really lives (with the
+        // referrer it expects) and played through this helper, like Club and Main; the first that answers wins.
+        const why = [];
+        for (const x of all.slice(0, 6)) {
+          const u = x.original_url || x.url, ref = x.referer || "";
+          const h = { "User-Agent": UA };
+          if (ref) { h.Referer = ref; h.Origin = new URL(ref).origin; }
+          if (x.type === "mp4") h.Range = "bytes=0-1";
+          const r = await fetch(u, { headers: h, signal: AbortSignal.timeout(8000) }).catch(() => null);
+          const head = r && r.ok ? (x.type === "mp4" ? "mp4" : (await r.text()).slice(0, 7)) : "";
+          why.push(`${x.provider} ${x.quality} ${x.type}: ${r ? r.status : "no answer"} ${head}`);
+          if (head === "#EXTM3U") return json200({ ok: true, url: await hlsLink(env, url.origin, u, ref), quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
+          if (head === "mp4") return json200({ ok: true, url: await hlsLink(env, url.origin, u, ref) + "#mp4", quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
+        }
+        return json200({ ok: false, ...(url.searchParams.has("why") ? { why, found: all.length } : {}) });
       }
       // Main (Vidzee): its own player's servers first (films and series), then its older API (films).
       if (p.startsWith("/main/")) {

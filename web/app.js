@@ -1463,14 +1463,17 @@ function play(url) {
   // hls.js wherever the browser allows it (newer Chrome plays HLS itself, but its own player gets some streams blocked);
   // the browser's player only where hls.js can't run (older iPhones).
   // "#mp4": a plain video file, which the browser plays by itself.
-  if (url.endsWith("#mp4") || (nativeHls() && !(window.MediaSource || window.ManagedMediaSource))) v.src = url;
+  // Amber's copies are often H.265, which Safari's own player handles but hls.js on an iPhone doesn't (it restarts
+  // the picture every second), so Safari plays those itself.
+  if (url.endsWith("#mp4") || (nativeHls() && (me.source === "Amber" || !(window.MediaSource || window.ManagedMediaSource)))) v.src = url;
   else loadHls().then((Hls) => {
     if (me !== P || me.video !== v) return;
     const h = new Hls({ maxBufferLength: 60 });
     me.hls = h;
     h.on(Hls.Events.ERROR, (_, d) => {
       if (d.fatal && me.source === "Amber") report("hls " + d.type + " " + d.details + " " + (d.response?.code ?? "") + " " + String(d.url || d.frag?.url || "").slice(0, 200));
-      if (d.fatal) { if (d.type === "mediaError") h.recoverMediaError(); else fail(); }
+      // A picture error gets two tries at recovering, then the next source (no endless restarting).
+      if (d.fatal) { if (d.type === "mediaError" && (me.recoveries = (me.recoveries || 0) + 1) <= 2) h.recoverMediaError(); else fail(); }
     });
     h.loadSource(url);
     h.attachMedia(v);
