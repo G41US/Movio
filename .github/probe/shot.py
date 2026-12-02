@@ -36,12 +36,13 @@ async def main():
         print("TEXT", (await pg.evaluate("document.body.innerText"))[:400].replace("\n", " | "))
         print("LINKS", json.dumps(await pg.eval_on_selector_all("a[href]", "els => [...new Set(els.map(e => e.href))].filter(h => /1255833|watch|movie/.test(h)).slice(0, 20)")))
         print("BUTTONS", json.dumps(await pg.eval_on_selector_all("button", "els => els.map(e => e.innerText.trim()).filter(Boolean).slice(0, 40)")))
+        print("DEFAULT frames:", json.dumps([f.url[:200] for f in pg.frames][:8]), "requests:", json.dumps([x[:200] for x in seen][-20:]))
         for name in ["Jade", "Amber"]:
             seen.clear()
             try:
                 btns = pg.get_by_text(name, exact=True)
                 if await btns.count() == 0:
-                    for opener in ["Cobalt", "Servers", "Server"]:
+                    for opener in ["Crimson", "Cobalt", "Jade", "Amber", "Switch"]:
                         o = pg.get_by_text(opener, exact=True)
                         if await o.count(): await o.first.click(timeout=3000); await pg.wait_for_timeout(1000); break
                 await pg.get_by_text(name, exact=True).first.click(timeout=5000)
