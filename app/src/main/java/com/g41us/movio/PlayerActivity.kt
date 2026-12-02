@@ -564,7 +564,7 @@ class PlayerActivity : ComponentActivity() {
                 ?: Source.takeWarm(source.name, kind, id, season, episode))?.let { p ->
                 preloaded = null
                 subtitleTracks = (p.subtitles + subtitleTracks).distinctBy { it.url }
-                trying = Stream(p.url, p.headers, hls = true)
+                trying = Stream(p.url, p.headers, hls = !p.url.endsWith("#mp4"))
                 status = "Next episode"
                 play(trying!!)
                 return
@@ -574,7 +574,7 @@ class PlayerActivity : ComponentActivity() {
                 if (token != attempt) return@launch
                 if (p == null) { sourceFailed(); return@launch }
                 subtitleTracks = (p.subtitles + subtitleTracks).distinctBy { it.url }
-                trying = Stream(p.url, p.headers, hls = true)
+                trying = Stream(p.url, p.headers, hls = !p.url.endsWith("#mp4"))
                 play(trying!!)
             }
             return
@@ -587,7 +587,7 @@ class PlayerActivity : ComponentActivity() {
                     val p = Source.resolve(kind, id, season, episode)
                     if (token != attempt) return@launch
                     subtitleTracks = (p.subtitles + subtitleTracks).distinctBy { it.url }
-                    trying = Stream(p.url, p.headers, hls = true)
+                    trying = Stream(p.url, p.headers, hls = !p.url.endsWith("#mp4"))
                     play(trying!!)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e

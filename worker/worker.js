@@ -414,6 +414,26 @@ export default {
         }
         return json200({ ok: false });
       }
+      // Amber: the open finder flaxmovies.xyz uses (it asks several sources at once and checks which links work);
+      // the best working link, played through its own pass-through. "#mp4" marks a plain video file (not a stream).
+      if (p.startsWith("/amber/")) {
+        const [kind, id, se, ep] = p.slice(7).split("/");
+        const q = kind === "tv" ? `tmdb=${id}&season=${se}&episode=${ep}` : `tmdb=${id}`;
+        const H = { "User-Agent": UA, Origin: "https://flaxmovies.xyz", Referer: "https://flaxmovies.xyz/" };
+        const lists = await Promise.all(["vidnest", "rivestream", "hdhub", "castel", "streamflix", "screenscape", "als"].map((pr) =>
+          fetch(`https://cutiepi.forilas852.workers.dev/${pr}?${q}`, { headers: H, signal: AbortSignal.timeout(9000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+        const all = lists.flatMap((d) => (d && d.success ? Object.values(d.sources || {}) : []))
+          .filter((x) => x && /^https:/.test(x.url || "") && x.status !== "offline" && !(x.httpStatus >= 400));
+        // English (or the film's own language) first, then the sharpest picture, then the finder's own rating.
+        const lang = (x) => (/english|original/i.test(x.language || "") || !x.language ? 1 : 0);
+        all.sort((a, b) => lang(b) - lang(a) || (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0) || (b.rating || 0) - (a.rating || 0));
+        // (Its pass-through refuses data-centre addresses, this helper's included, so the viewer's own device is the
+        // only one that can check a link: if the best one fails there, Movio moves on to the next source.)
+        const best = all[0];
+        if (!best) return json200({ ok: false });
+        return json200({ ok: true, url: best.url + (best.type === "mp4" ? "#mp4" : ""), quality: best.quality || "", tracks: [],
+          ...(url.searchParams.has("why") ? { why: all.map((x) => `${x.provider} ${x.quality} ${x.type} ${x.language || ""}`) } : {}) });
+      }
       // Main (Vidzee): its own player's servers first (films and series), then its older API (films).
       if (p.startsWith("/main/")) {
         const [kind, id, se, ep] = p.slice(6).split("/");

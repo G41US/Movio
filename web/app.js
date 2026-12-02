@@ -1125,7 +1125,9 @@ const EMBED = {
   Swift: (t, s, e) => t.kind === "movie" ? `https://cinemaos.tech/player/${t.id}` : `https://cinemaos.tech/player/${t.id}/${s}/${e}`,
   VIP: (t, s, e, x) => (t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
 };
-const embedsFor = (t) => (firstSrc(t) === "Club" ? Object.keys(EMBED) : []);
+// New films start on Amber (a finder that hands over a plain stream, so Movio's own player runs it), then Swift.
+// (Prime and VIP stay in the apps only: on the web they'd open an ad tab the browser won't let Movio stop.)
+const embedsFor = (t) => (firstSrc(t) === "Club" ? ["Amber", "Swift"] : []);
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
@@ -1460,7 +1462,8 @@ function play(url) {
   // Downloads are served by Movio's offline helper (sw.js), which only hls.js goes through.
   // hls.js wherever the browser allows it (newer Chrome plays HLS itself, but its own player gets some streams blocked);
   // the browser's player only where hls.js can't run (older iPhones).
-  if (nativeHls() && !(window.MediaSource || window.ManagedMediaSource)) v.src = url;
+  // "#mp4": a plain video file, which the browser plays by itself.
+  if (url.endsWith("#mp4") || (nativeHls() && !(window.MediaSource || window.ManagedMediaSource))) v.src = url;
   else loadHls().then((Hls) => {
     if (me !== P || me.video !== v) return;
     const h = new Hls({ maxBufferLength: 60 });
