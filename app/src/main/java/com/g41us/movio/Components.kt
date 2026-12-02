@@ -68,7 +68,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
 /** TV: one card width for posters, platform cards and live channels, so every row lines up. */
-val TvCard = 156.dp
+val TvCard = 188.dp
 
 // ---------- Brand ----------
 
@@ -324,7 +324,7 @@ fun RankedCard(rank: Int, t: Title, onClick: () -> Unit) {
     val wide = LocalWide.current
     var focused by remember { mutableStateOf(false) }
     Row(Modifier.onFocusChanged { focused = it.hasFocus }.clickable(interactionSource = null, indication = null, onClick = onClick), verticalAlignment = Alignment.Bottom) {
-        val size = if (LocalTv.current) 156.sp else if (wide) 176.sp else 120.sp
+        val size = if (LocalTv.current) 184.sp else if (wide) 176.sp else 120.sp
         val chrome = Brush.verticalGradient(0f to Color.White, .55f to Color(0xFFFFE6DC), 1f to Color(0xFFC2876E))
         Box(Modifier.offset(x = 14.dp, y = 16.dp)) {
             // A stroke of the same chrome under the fill makes the digits heavier than the font allows.
@@ -332,7 +332,7 @@ fun RankedCard(rank: Int, t: Title, onClick: () -> Unit) {
                 style = jakarta(chrome).copy(drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = if (wide) 14f else 9f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
             Text(rank.toString(), fontSize = size, lineHeight = size, fontWeight = FontWeight.Black, letterSpacing = (-8).sp, style = jakarta(chrome))
         }
-        Poster(t, Modifier.width(if (LocalTv.current) 136.dp else if (wide) 168.dp else 112.dp).lift(focused, RoundedCornerShape(12.dp)))
+        Poster(t, Modifier.width(if (LocalTv.current) 164.dp else if (wide) 168.dp else 112.dp).lift(focused, RoundedCornerShape(12.dp)))
     }
 }
 
