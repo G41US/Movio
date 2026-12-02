@@ -1092,10 +1092,13 @@ const firstSrc = (t) => (t.kind === "movie" && +String(t.year || "").slice(0, 4)
 const shown = (n) => n !== "Mist";
 // New films also get Prime, Swift and VIP first, played in the site's own player inside Movio's page
 // (a browser won't let Movio's controls reach a film on another site).
+// Prime and VIP's player takes no orders, but starts where it's told and can hide its own controls
+// (startAt, autoplay, controls: its published options), so Movio's controls drive it by reloading it at the right spot.
+const at = (x) => (x > 1 ? `&startAt=${Math.floor(x)}` : "");
 const EMBED = {
-  Prime: (t, s, e) => t.kind === "movie" ? `https://ythd.org/embed/movie/${t.id}?autoPlay=true` : `https://ythd.org/embed/tv/${t.id}/${s}/${e}?autoPlay=true`,
+  Prime: (t, s, e, x) => (t.kind === "movie" ? `https://ythd.org/embed/movie/${t.id}` : `https://ythd.org/embed/tv/${t.id}/${s}/${e}`) + `?autoPlay=true&autoplay=1&controls=false${at(x)}`,
   Swift: (t, s, e) => t.kind === "movie" ? `https://cinemaos.tech/player/${t.id}` : `https://cinemaos.tech/player/${t.id}/${s}/${e}`,
-  VIP: (t, s, e) => t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`,
+  VIP: (t, s, e, x) => (t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=1&controls=false${at(x)}`,
 };
 const embedsFor = (t) => (firstSrc(t) === "Club" ? Object.keys(EMBED) : []);
 const sourceOrder = () => OWN;
@@ -1251,11 +1254,13 @@ function embed(name) {
   me.hls?.destroy(); me.hls = null;
   me.playing = true;   // no "taking longer" panel over it: if it doesn't play, Sources has the others
   const st = document.getElementById("stage");
-  // Swift takes orders from Movio's page, so Movio's own controls go over it (taps never reach the site's ads);
-  // Prime and VIP only say where they are, which is enough for Movio's subtitles.
-  const ctl = EMBED_CTL.has(name);
-  me.emb = { t: 0, dur: 0, playing: false, at: Date.now(), ctl, live: false };
-  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+  // Movio's own controls go over the site's player (taps never reach its ads): Swift takes orders from Movio's
+  // page; Prime and VIP are reloaded at the right spot (see EMBED).
+  const ctl = true;
+  const saved = positions[posKey(me.t, me.s, me.e)];
+  const from = saved && saved[0] > 30 && (!saved[1] || saved[0] < saved[1] - 60) ? saved[0] : 0;
+  me.emb = { t: from, dur: saved?.[1] || 0, playing: false, at: Date.now(), ctl, live: false, reload: !EMBED_CMD.has(name), from };
+  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e, from)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
     ${ctl ? `<div class="eover"><button class="ebig" aria-label="Play or pause"></button>
       <div class="ebar"><button class="eb" data-d="-10">−10</button><span class="et">0:00</span>
       <input class="eseek" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="ed">0:00</span><button class="eb" data-d="10">+10</button></div></div>` : ""}
@@ -1266,7 +1271,16 @@ function embed(name) {
   embedTimer = setInterval(() => { if (P !== me || !me.emb) return clearInterval(embedTimer); embedDraw(); }, 250);
 }
 
-const EMBED_CTL = new Set(["Swift"]);
+/** Players that obey Movio's page (play, pause, seek); the rest are reloaded at the spot instead. */
+const EMBED_CMD = new Set(["Swift"]);
+/** Prime/VIP: start (or carry on) at a spot by reloading the player there; pausing leaves the picture behind. */
+function embedLoad(t, play = true) {
+  const e = P?.emb, f = document.querySelector("#stage iframe.embed");
+  if (!e || !f) return;
+  Object.assign(e, { t, playing: play, at: Date.now(), hold: Date.now() + 4000 });
+  f.src = play ? EMBED[P.source](P.t, P.s, P.e, t) : "about:blank";
+  embedDraw();
+}
 let embedTimer = 0;
 const embedFrame = () => document.querySelector("#stage iframe.embed")?.contentWindow;
 const embedNow = () => { const e = P?.emb; return e ? e.t + (e.playing ? (Date.now() - e.at) / 1000 : 0) : 0; };
@@ -1283,13 +1297,14 @@ window.addEventListener("message", (ev) => {
   if (typeof d.currentTime === "number") { t = d.currentTime; dur = d.duration; playing = !d.paused; }
   else if (typeof d.player_progress === "number") { t = d.player_progress; dur = d.player_duration; playing = d.player_status === "playing"; }
   else return;
+  // Just reloaded at a spot: its first reports can still say 0 / not playing yet.
+  if (e.reload && e.hold > Date.now() && (Math.abs(t - e.t) > 5 || !playing)) return;
   Object.assign(e, { t, dur: dur > 0 ? dur : e.dur, playing, at: Date.now() });
   if (!e.live) {
     e.live = true;
     document.querySelector("#stage .eover")?.classList.add("live");
-    // Where you left off (Swift only: the others can't be told to skip).
-    const saved = positions[posKey(P.t, P.s, P.e)];
-    if (e.ctl && saved && saved[0] > 30 && (!e.dur || saved[0] < e.dur - 60)) embedSeek(saved[0]);
+    // Where you left off (Prime and VIP were already loaded there).
+    if (!e.reload && e.from) embedSeek(e.from);
   }
   embedDraw();
 });
@@ -1299,6 +1314,7 @@ const SEEKS = [(t) => ({ time: t }), (t) => ({ value: t }), (t) => ({ currentTim
 async function embedSeek(t) {
   const e = P?.emb; if (!e) return;
   t = Math.max(0, e.dur ? Math.min(t, e.dur - 2) : t);
+  if (e.reload) return embedLoad(t, true);
   const known = +localStorage.getItem("embedSeek");
   const order = known >= 0 && SEEKS[known] ? [known, ...SEEKS.keys()].filter((v, i, a) => a.indexOf(v) === i) : [...SEEKS.keys()];
   for (const i of order) {
@@ -1312,7 +1328,12 @@ function embedControls(me) {
   let idle = 0;
   const wake = () => { o.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => me.emb?.playing && o.classList.add("idle"), 3000); };
   o.onclick = (ev) => { if (ev.target === o) { o.classList.contains("idle") ? wake() : o.classList.add("idle"); } };
-  o.querySelector(".ebig").onclick = () => { const e = me.emb; embedSend(e.playing ? "pause" : "play"); e.t = embedNow(); e.playing = !e.playing; e.at = Date.now(); embedDraw(); wake(); };
+  o.querySelector(".ebig").onclick = () => {
+    const e = me.emb;
+    if (e.reload) embedLoad(embedNow(), !e.playing);
+    else { embedSend(e.playing ? "pause" : "play"); e.t = embedNow(); e.playing = !e.playing; e.at = Date.now(); embedDraw(); }
+    wake();
+  };
   o.querySelectorAll(".eb").forEach((b) => (b.onclick = () => { embedSeek(embedNow() + +b.dataset.d); wake(); }));
   const bar = o.querySelector(".eseek");
   bar.oninput = () => { me.emb.dragging = true; o.querySelector(".et").textContent = clock((bar.value / 1000) * me.emb.dur); wake(); };
