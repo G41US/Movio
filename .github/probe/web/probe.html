@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Movio · sandbox test</title>
+<style>
+  body { margin: 0; padding: 20px; background: #0b0b10; color: #fff; font: 600 15px/1.4 -apple-system, system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; } p { color: #aab; margin: 0 0 16px; }
+  table { width: 100%; border-collapse: collapse; } td { padding: 8px 6px; border-bottom: 1px solid #222; font-size: 14px; }
+  .ok { color: #4ade80; } .no { color: #f87171; } .wait { color: #aab; }
+  #box { position: fixed; left: 0; top: 0; width: 320px; height: 180px; opacity: .01; pointer-events: none; }
+  #box iframe { position: absolute; inset: 0; width: 320px; height: 180px; border: 0; }
+</style></head>
+<body>
+<h1>Sandbox test</h1>
+<p>Keep this page open for about 90 seconds. Don't tap anything.</p>
+<table id="t"></table>
+<div id="box"></div>
+<script>
+// Which "sandbox" settings each player still plays under: a player that loads announces itself (PLAYER_…),
+// a refused one only shows its "can't be embedded" page. Only settings without allow-popups stop the ad tabs.
+const HELPER = "https://movio-helper.g41us-jarvis.workers.dev";
+const ID = 1255833;  // Whalefall
+const SOURCES = {
+  Prime: `https://ythd.org/embed/movie/${ID}?autoplay=1`,
+  Swift: `https://cinemaos.tech/player/${ID}`,
+  VIP: `https://embed.vidsrc.si/embed/movie/${ID}?autoplay=1`,
+};
+const BASE = "allow-scripts allow-same-origin allow-forms allow-presentation";
+const VARIANTS = {
+  "no pop-ups": BASE,
+  "no pop-ups + extras": BASE + " allow-modals allow-pointer-lock allow-downloads allow-orientation-lock",
+  "no pop-ups + storage": BASE + " allow-storage-access-by-user-activation allow-modals allow-orientation-lock",
+  "no pop-ups, top nav on tap": BASE + " allow-top-navigation-by-user-activation allow-modals",
+  "pop-ups, boxed": BASE + " allow-popups allow-modals",
+  "pop-ups free": BASE + " allow-popups allow-popups-to-escape-sandbox allow-modals",
+};
+const rows = {};
+const t = document.getElementById("t"), box = document.getElementById("box");
+const frames = [];
+window.addEventListener("message", (e) => {
+  const d = e.data; const s = typeof d === "string" ? d : JSON.stringify(d || "");
+  if (!/PLAYER_|MEDIA_DATA/.test(s)) return;
+  for (const f of frames) {
+    let w = e.source;
+    for (let i = 0; w && i < 6; i++, w = w.parent) if (w === f.el.contentWindow) { if (!f.ok) { f.ok = true; show(f); } return; }
+  }
+});
+function show(f) { rows[f.key].innerHTML = `<td>${f.src}</td><td>${f.v}</td><td class="${f.ok ? "ok" : f.done ? "no" : "wait"}">${f.ok ? "plays" : f.done ? "refused" : "testing…"}</td>`; }
+async function run() {
+  for (const [src, url] of Object.entries(SOURCES)) {
+    const batch = [];
+    for (const [v, sb] of Object.entries(VARIANTS)) {
+      const key = src + v, tr = document.createElement("tr"); t.append(tr); rows[key] = tr;
+      const el = document.createElement("iframe");
+      el.setAttribute("sandbox", sb); el.allow = "autoplay; fullscreen; encrypted-media"; el.src = url;
+      const f = { key, src, v, el, ok: false, done: false };
+      frames.push(f); batch.push(f); box.append(el); show(f);
+    }
+    await new Promise((r) => setTimeout(r, 25000));
+    for (const f of batch) { f.done = true; show(f); f.el.remove(); }
+    fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src, stage: "sandbox test",
+      err: navigator.userAgent.slice(0, 80) + " | " + batch.map((f) => `${f.v}: ${f.ok ? "plays" : "refused"}`).join("; ") }) }).catch(() => {});
+  }
+  document.querySelector("p").textContent = "Done. You can close this page.";
+}
+run();
+</script>
+</body></html>
