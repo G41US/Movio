@@ -1497,6 +1497,11 @@ function play(url) {
   });
   v.addEventListener("loadedmetadata", () => {
     clearTimeout(timer);
+    if (me.source === "Amber") {
+      report(`metadata ${Math.round(v.duration)}s ${v.videoWidth}x${v.videoHeight} paused=${v.paused} native=${!me.hls}`);
+      if (v.paused) v.play().catch((e) => report("play refused: " + e.name));
+      setTimeout(() => { if (me === P && me.video === v && !ok) report(`stuck: paused=${v.paused} ready=${v.readyState} t=${v.currentTime.toFixed(1)} net=${v.networkState} ${v.videoWidth}x${v.videoHeight}`); }, 12000);
+    }
     if (v.duration > 0 && v.duration < 150) return fail(); // an ad clip, not the title
     ok = true;
     srcResult(me.source, true);
