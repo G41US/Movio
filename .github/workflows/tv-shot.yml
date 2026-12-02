@@ -95,7 +95,7 @@ jobs:
             adb exec-out screencap -p > shots/9_home_after.png
             adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 2
             adb exec-out screencap -p > shots/10_down.png
-            adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 2
+            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 2
             adb exec-out screencap -p > shots/11_right.png
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 2
             adb exec-out screencap -p > shots/12_ok.png

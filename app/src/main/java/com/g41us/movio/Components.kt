@@ -368,52 +368,50 @@ fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onR
     // TV: clean artwork with a slim progress bar; the name and time left sit underneath.
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
-    // Remote: ▶ from the card reaches a round ✕ beside it (only then; passing along the row skips it).
+    // Remote: ▼ from the card reaches a Remove bar inside its bottom edge (it's only there while you're on the card).
     var inCard by remember { mutableStateOf(false) }
-    var onX by remember { mutableStateOf(false) }
-    Row(Modifier.onFocusChanged { inCard = it.hasFocus }) {
+    var onBar by remember { mutableStateOf(false) }
     Column(Modifier.width(296.dp)) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { focused = it.hasFocus }
-                // Holding OK shouldn't fire the card over and over.
-                .onPreviewKeyEvent { e ->
-                    val ok = e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER
-                    ok && e.nativeKeyEvent.repeatCount > 0
-                }
-                .tappableCard(shape, onClick).clip(shape).background(Panel),
-        ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { inCard = it.hasFocus }.lift(inCard, shape).clip(shape).background(Panel)) {
             NetImage(Tmdb.img(p.title.backdrop ?: p.title.poster, "w500"), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.6f to Color.Transparent, 1f to Ink.copy(alpha = .6f))))
-            // Play mark only on the card you're on.
-            androidx.compose.animation.AnimatedVisibility(focused, Modifier.align(Alignment.Center), enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
-                Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = .92f)), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_play_fill), null, tint = Ink, modifier = Modifier.size(20.dp))
+            Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxWidth().weight(1f).onFocusChanged { focused = it.isFocused }
+                        // Holding OK shouldn't fire the card over and over.
+                        .onPreviewKeyEvent { e ->
+                            val ok = e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                            ok && e.nativeKeyEvent.repeatCount > 0
+                        }
+                        .clickable(interactionSource = null, indication = null, onClick = onClick),
+                ) {
+                    // Play mark only on the card you're on.
+                    androidx.compose.animation.AnimatedVisibility(focused, Modifier.align(Alignment.Center), enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = .92f)), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_play_fill), null, tint = Ink, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (progress != null && progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = .28f))) {
+                        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape).background(Color.White))
+                    }
                 }
-            }
-            if (progress != null && progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = .28f))) {
-                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape).background(Color.White))
+                if (onRemove != null && inCard) Row(
+                    Modifier.fillMaxWidth().height(40.dp).onFocusChanged { onBar = it.isFocused }
+                        .background(if (onBar) Color.White else Ink.copy(alpha = .72f))
+                        .clickable(interactionSource = null, indication = null) { asking = true },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_close), null, tint = if (onBar) Ink else Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(t("Remove"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (onBar) Ink else Color.White, style = jakarta())
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(p.title.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (focused) Color.White else Soft, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(p.title.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (inCard) Color.White else Soft, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         val left = leftMs?.let { ms -> val m = (ms / 60_000).toInt().coerceAtLeast(1); if (m >= 60) "${m / 60}h ${m % 60}m left" else "${m}m left" }
         val sub = listOfNotNull(if (p.title.kind == Kind.TV) "S${p.season} · E${p.episode}" else null, left).joinToString("  ·  ")
         if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Muted, style = jakarta(), maxLines = 1)
-        if (focused && onRemove != null) Text(t("Press ▶ to remove"), fontSize = 12.sp, color = Muted.copy(alpha = .8f), style = jakarta(), maxLines = 1)
-    }
-    if (onRemove != null) {
-        val shown = focused || onX
-        Box(Modifier.padding(start = 10.dp, top = 52.dp).size(52.dp)
-            .focusProperties { canFocus = inCard }
-            .onFocusChanged { onX = it.isFocused }
-            .graphicsLayer { alpha = if (shown) 1f else 0f }
-            .clip(CircleShape).background(if (onX) Color.White else Color.White.copy(alpha = .14f))
-            .clickable(interactionSource = null, indication = null) { asking = true }
-            .semantics { contentDescription = "Remove" },
-            contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_close), null, tint = if (onX) Ink else Color.White, modifier = Modifier.size(22.dp))
-        }
-    }
     }
 }
 
