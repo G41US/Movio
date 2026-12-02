@@ -202,7 +202,7 @@ fun PrimaryButton(text: String, icon: Int, modifier: Modifier = Modifier, onClic
     var focused by remember { mutableStateOf(false) }
     val lit = !tv || focused
     Row(
-        modifier.onFocusChanged { focused = it.hasFocus }.clip(if (LocalTv.current) CircleShape else RoundedCornerShape(14.dp))
+        modifier.onFocusChanged { focused = it.hasFocus }.clip(CircleShape)
             .background(if (lit) Color.White else Color.White.copy(alpha = .14f)).tappable(onClick)
             .padding(horizontal = if (LocalTv.current) 30.dp else 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
@@ -463,11 +463,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton("Play", R.drawable.ic_play_fill, if (wide) Modifier.widthIn(min = 200.dp).tvFirstFocus("hero") else Modifier.weight(1f)) { onPlay(t) }
-                if (tvx) PillPair(if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus, { onToggle(t) }, R.drawable.ic_info, { onOpen(t) })
-                else {
-                    GhostButton(if (saved(t)) "Saved" else "My List", if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus) { onToggle(t) }
-                    GlassIcon(R.drawable.ic_info, size = 50.dp) { onOpen(t) }
-                }
+                PillPair(if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus, { onToggle(t) }, R.drawable.ic_info, { onOpen(t) })
             }
             Spacer(Modifier.height(16.dp))
             // TV: slim bars that fill up until the next film shows. Phone: dots.
@@ -490,7 +486,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
     }
 }
 
-/** TV: two round icon buttons joined in one glass pill (My List | Details), each lighting up when the remote is on it. */
+/** Two round icon buttons joined in one glass pill (My List | Details), each lighting up when the remote is on it. */
 @Composable
 fun PillPair(left: Int, onLeft: () -> Unit, right: Int, onRight: () -> Unit) {
     Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = .14f)).border(1.dp, Edge, CircleShape), verticalAlignment = Alignment.CenterVertically) {

@@ -112,6 +112,10 @@ jobs:
             adb shell pm grant com.g41us.movio android.permission.POST_NOTIFICATIONS
             adb shell am start -n com.g41us.movio/.MainActivity
             sleep 20
+            adb exec-out screencap -p > shots/h1_home.png
+            adb shell input swipe 540 1800 540 700 400
+            sleep 3
+            adb exec-out screencap -p > shots/h2_rows.png
             sh .github/tap.sh Live
             sleep 8
             adb exec-out screencap -p > shots/t1_live.png

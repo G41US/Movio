@@ -133,8 +133,8 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
     // Get the titles you're most likely to play ready ahead of time.
     LaunchedEffect(Unit) { store.continueWatching.take(3).forEach { Prefetch.title(it.title, it.season, it.episode) } }
     val tv1 = rememberScrollState()
-    // TV home: the page takes its colour from the top film (a soft, blurred copy of its picture behind everything).
-    val amb = if (LocalTv.current && kind == null) (state as? Load.Done)?.value?.let { rows -> (rows.firstOrNull { it.name.startsWith("Trending") } ?: rows.firstOrNull())?.items?.firstOrNull { it.backdrop != null }?.backdrop } else null
+    // Home: the page takes its colour from the top film (a soft, blurred copy of its picture behind everything).
+    val amb = if (kind == null) (state as? Load.Done)?.value?.let { rows -> (rows.firstOrNull { it.name.startsWith("Trending") } ?: rows.firstOrNull())?.items?.firstOrNull { it.backdrop != null }?.backdrop } else null
     if (amb != null) Box(Modifier.fillMaxSize()) {
         NetImage(Tmdb.img(amb, "w780"), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.fillMaxSize().blur(90.dp).graphicsLayer { alpha = .38f })
