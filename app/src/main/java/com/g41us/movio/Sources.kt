@@ -43,18 +43,18 @@ object Sources {
     )
 
     /**
-     * Which of the two goes first. Films from this year or last: Club (Main often has a cinema camera copy of
+     * Which of the two goes first. Films and series from this year or last: Club (Main often has a cinema camera copy of
      * those, Club waits for a proper HD one). Everything older: Main, which has nearly all of it in HD.
      */
     fun first(kind: Kind, year: String?): String {
         val y = year?.take(4)?.toIntOrNull() ?: return "Main"
-        return if (kind == Kind.MOVIE && y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) "Club" else "Main"
+        return if (y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) "Club" else "Main"
     }
     fun second(kind: Kind, year: String?) = if (first(kind, year) == "Club") "Main" else "Club"
     /** What plays first: new films start on Prime (HD), everything else as [first]. */
     fun lead(kind: Kind, year: String?) = order(kind, year).first()
-    /** New films: Amber, then Prime, Swift, VIP, Club and Main. Everything else: Main, then Club. */
-    fun order(kind: Kind, year: String?) = if (first(kind, year) == "Club") listOf("Amber", "Prime", "Swift", "VIP", "Club", "Main") else listOf(first(kind, year), second(kind, year))
+    /** New films: Amber, then Prime, Swift, VIP, Club and Main. New series: Club, then Main. Everything else: Main, then Club. */
+    fun order(kind: Kind, year: String?) = if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Amber", "Prime", "Swift", "VIP", "Club", "Main") else listOf(first(kind, year), second(kind, year))
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
     fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Prime", "Swift" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 

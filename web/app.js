@@ -1110,9 +1110,9 @@ new MutationObserver(() => {
 // ---------- Player ----------
 /** Only sources that play in Movio's own player (no ads). Main has films only. */
 const OWN = ["Club", "Main", "Mist"];   // the two you see, then Mist as a quiet backup
-// New films (this year or last) start on Club: Main often has a cinema camera copy of those, Club waits for an HD one.
+// New films and series (this year or last) start on Club: Main often has a cinema camera copy of those, Club waits for an HD one.
 // Everything older starts on Main, which has nearly all of it in HD.
-const firstSrc = (t) => (t.kind === "movie" && +String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1 ? "Club" : "Main");
+const firstSrc = (t) => (+String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1 ? "Club" : "Main");
 const shown = (n) => n !== "Mist" && n !== "Swift";   // quiet backups, tried last
 // New films also get Prime, Swift and VIP first, played in the site's own player inside Movio's page
 // (a browser won't let Movio's controls reach a film on another site).
@@ -1127,9 +1127,9 @@ const EMBED = {
 };
 // New films start on Amber (a finder that hands over a plain stream, so Movio's own player runs it).
 // (Prime and VIP stay in the apps only: on the web they'd open an ad tab the browser won't let Movio stop.)
-const embedsFor = (t) => (firstSrc(t) === "Club" ? ["Amber"] : []);
+const embedsFor = (t) => (t.kind === "movie" && firstSrc(t) === "Club" ? ["Amber"] : []);
 // Swift (the site's own player under Movio's controls) stays as an unseen last resort for new films.
-const lastFor = (t) => (firstSrc(t) === "Club" ? ["Swift"] : []);
+const lastFor = (t) => (t.kind === "movie" && firstSrc(t) === "Club" ? ["Swift"] : []);
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;

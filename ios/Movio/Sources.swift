@@ -68,13 +68,13 @@ enum Sources {
     /// those, Club waits for a proper HD one). Everything older: Main, which has nearly all of it in HD.
     static func first(_ kind: Kind, _ year: String?) -> String {
         guard let y = year.flatMap({ Int($0.prefix(4)) }) else { return "Main" }
-        return kind == .movie && y >= Calendar.current.component(.year, from: Date()) - 1 ? "Club" : "Main"
+        return y >= Calendar.current.component(.year, from: Date()) - 1 ? "Club" : "Main"
     }
     static func second(_ kind: Kind, _ year: String?) -> String { first(kind, year) == "Club" ? "Main" : "Club" }
     /// What plays first: new films (this year or last) start on VIP, then Club and Main; everything else as `first`.
     static func lead(_ kind: Kind, _ year: String?) -> String { names(kind, year)[0] }
-    /// New films: Amber, then Prime, Swift, VIP, Club and Main. Everything else: Main, then Club.
-    static func names(_ kind: Kind, _ year: String?) -> [String] { first(kind, year) == "Club" ? ["Amber", "Prime", "Swift", "VIP", "Club", "Main"] : [first(kind, year), second(kind, year)] }
+    /// New films: Amber, then Prime, Swift, VIP, Club and Main. New series: Club, then Main. Everything else: Main, then Club.
+    static func names(_ kind: Kind, _ year: String?) -> [String] { kind == .movie && first(kind, year) == "Club" ? ["Amber", "Prime", "Swift", "VIP", "Club", "Main"] : [first(kind, year), second(kind, year)] }
     /// Pages that only open for viewers coming from a particular site.
     static func referer(_ name: String) -> String {
         switch name { case "VIP": return "https://flixmovie.cc/"; case "Prime", "Swift": return "https://solarmoviesz.org/"; default: return "https://braflix.at/" }
