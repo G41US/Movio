@@ -82,14 +82,15 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
             }
             .focusGroup(),
     ) {
-        Column(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 14.dp), verticalArrangement = Arrangement.Center) {
+        // (All nine fit on a 1080p TV: 38 dp each, centred under the logo.)
+        Column(Modifier.fillMaxSize().padding(top = 58.dp, bottom = 10.dp), verticalArrangement = Arrangement.Center) {
             // Folded: the icons in one floating glass pill. Open: the same list with names.
             Column(
-                Modifier.padding(start = 10.dp).then(if (open) Modifier.fillMaxWidth() else Modifier.width(58.dp))
-                    .clip(RoundedCornerShape(29.dp))
+                Modifier.padding(start = 12.dp).then(if (open) Modifier.fillMaxWidth() else Modifier.width(48.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(if (open) Color.Transparent else Color(0xFF16171F).copy(alpha = .62f))
-                    .border(1.dp, if (open) Color.Transparent else Color.White.copy(alpha = .12f), RoundedCornerShape(29.dp))
-                    .padding(vertical = 6.dp),
+                    .border(1.dp, if (open) Color.Transparent else Color.White.copy(alpha = .12f), RoundedCornerShape(24.dp))
+                    .padding(vertical = 4.dp),
             ) { items.forEach { RailButton(it, open) { picked(it) } } }
         }
     }
@@ -99,9 +100,9 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
 private fun RailButton(item: RailItem, open: Boolean, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(
-        Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            .then(if (open) Modifier.fillMaxWidth().padding(end = 12.dp) else Modifier.size(46.dp))
-            .height(46.dp)
+        Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            .then(if (open) Modifier.fillMaxWidth().padding(end = 12.dp) else Modifier.size(38.dp))
+            .height(38.dp)
             .clip(CircleShape)
             // The page you're on: a white bubble. The one the remote is on: a soft light one (white when it's both).
             .background(when { item.active && !open -> Color.White; focused -> Color.White.copy(alpha = if (open) .2f else .28f); item.active -> Color.White.copy(alpha = .1f); else -> Color.Transparent })
@@ -113,10 +114,10 @@ private fun RailButton(item: RailItem, open: Boolean, onPick: () -> Unit) {
         horizontalArrangement = if (open) Arrangement.Start else Arrangement.Center,
     ) {
         val tint = when { item.active && !open -> Ink; focused || item.active -> Color.White; else -> Color.White.copy(alpha = .55f) }
-        Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(23.dp))
+        Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(20.dp))
         if (open) {
             Spacer(Modifier.width(16.dp))
-            Text(item.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (focused || item.active) Color.White else Soft,
+            Text(item.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (focused || item.active) Color.White else Soft,
                 style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
