@@ -15,10 +15,22 @@ async def main():
             if "m3u8" in u or "mpegurl" in (r.headers.get("content-type") or ""):
                 print("STREAM", r.status, u[:300], "| acao:", r.headers.get("access-control-allow-origin"), "| ref:", (await r.request.all_headers()).get("referer"))
         ctx.on("request", req); ctx.on("response", lambda r: asyncio.ensure_future(resp(r)))
-        for u in ["https://cineshine.org/", "https://cineshine.org/movie/1255833", "https://cineshine.org/watch/movie/1255833"]:
+        await pg.goto("https://cineshine.org/", wait_until="networkidle", timeout=60000); await pg.wait_for_timeout(4000)
+        hrefs = await pg.eval_on_selector_all("a[href]", "els => [...new Set(els.map(e => e.href))]")
+        print("HOME", json.dumps(hrefs[:40]))
+        film = next((h for h in hrefs if "1255833" in h), None) or next((h for h in hrefs if "/movie" in h and h.rstrip("/").split("/")[-1][:1].isdigit()), None)
+        print("FILM", film)
+        for u in [film]:
             try:
                 r = await pg.goto(u, wait_until="domcontentloaded", timeout=45000); await pg.wait_for_timeout(6000)
                 print("PAGE", u, r.status if r else None, "->", pg.url)
+                h2 = await pg.eval_on_selector_all("a[href]", "els => [...new Set(els.map(e => e.href))]")
+                w = next((h for h in h2 if "watch" in h or "play" in h), None); print("WATCHLINK", w, json.dumps(h2[:30]))
+                if w: await pg.goto(w, wait_until="domcontentloaded", timeout=45000); await pg.wait_for_timeout(8000); print("NOW", pg.url)
+                else:
+                    for t in ["Watch", "Play", "Watch now", "Watch Now"]:
+                        l = pg.get_by_text(t, exact=True)
+                        if await l.count(): await l.first.click(timeout=4000); await pg.wait_for_timeout(8000); print("CLICKED", t, pg.url); break
             except Exception as e: print("PAGE", u, "ERR", e)
         await pg.screenshot(path="shots/cs-watch.png")
         print("TEXT", (await pg.evaluate("document.body.innerText"))[:400].replace("\n", " | "))
