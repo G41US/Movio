@@ -9,8 +9,15 @@ async def main():
             pg = await ctx.new_page()
             await pg.goto("https://cinejoy.pk/", wait_until="networkidle", timeout=60000)
             await pg.wait_for_timeout(4000)
-            try: await pg.get_by_text("Got it!").click(timeout=3000); await pg.wait_for_timeout(1500)
-            except Exception: pass
+            for sel in ["button:has-text('Got it')", "text=Got it!", "[aria-label='Close']", "button[aria-label*='lose']"]:
+                try: await pg.locator(sel).first.click(timeout=2500, force=True); print(name, "closed via", sel); break
+                except Exception as e: print(name, "no", sel)
+            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(1500)
+            n = await pg.evaluate('''() => { let n = 0; for (const el of document.querySelectorAll('[role=dialog], [data-state=open], [class*=modal], [class*=Modal], [class*=overlay], [class*=Overlay]')) {
+                const cs = getComputedStyle(el); if (cs.position === 'fixed') { el.remove(); n++; } }
+                for (const el of document.querySelectorAll('*')) { const cs = getComputedStyle(el); if (cs.filter.includes('blur') || cs.backdropFilter.includes('blur') && cs.position === 'fixed' && el.offsetWidth > 300) el.style.filter = 'none'; }
+                document.body.style.overflow = 'auto'; document.documentElement.style.overflow = 'auto'; return n; }''')
+            print(name, "removed", n); await pg.wait_for_timeout(800)
             await pg.screenshot(path=f"shots/{name}-top.png")
             await pg.screenshot(path=f"shots/{name}-full.png", full_page=True)
             # a title page, if there is a card link
