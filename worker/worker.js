@@ -436,7 +436,10 @@ export default {
           if (ref) { h.Referer = ref; h.Origin = new URL(ref).origin; }
           if (x.type === "mp4") h.Range = "bytes=0-1";
           const r = await fetch(u, { headers: h, signal: AbortSignal.timeout(8000) }).catch(() => null);
-          const head = r && r.ok ? (x.type === "mp4" ? "mp4" : (await r.text()).slice(0, 7)) : "";
+          const body = r && r.ok && x.type !== "mp4" ? await r.text() : "";
+          const head = r && r.ok ? (x.type === "mp4" ? "mp4" : body.slice(0, 7)) : "";
+          // Asked for H.264 only (a browser that can't show H.265): skip H.265 copies.
+          if (url.searchParams.has("h264") && (/hev1|hvc1/i.test(body) || /h265|hevc/i.test(u))) { why.push(`${x.provider} ${x.quality}: H.265, skipped`); continue; }
           why.push(`${x.provider} ${x.quality} ${x.type}: ${r ? r.status : "no answer"} ${head}`);
           if (head === "#EXTM3U") return json200({ ok: true, url: await hlsLink(env, url.origin, u, ref), quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
           if (head === "mp4") return json200({ ok: true, url: await hlsLink(env, url.origin, u, ref) + "#mp4", quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });

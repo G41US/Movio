@@ -1205,7 +1205,7 @@ async function player(kind, id, s, e) {
   const path = kind === "tv" ? `tv/${id}/${s}/${e}` : `movie/${id}`;
   const ready = ahead && ahead.path === path && Date.now() - ahead.at < 20 * 60000 ? ahead : null;
   ahead = null;
-  for (const n of P.order) if (!EMBED[n]) P.pre[n] = ready?.pre[n] || lookup(`${HELPER}/${n.toLowerCase()}/${path}`);
+  for (const n of P.order) if (!EMBED[n]) P.pre[n] = ready?.pre[n] || lookup(helperUrl(n, path));
   // Subtitles load straight away, alongside the stream (not after it).
   if (ready?.subs) ready.subs.then((items) => { if (me === P) items.length ? loadSubtitles(null, items, true) : loadSubtitles(null); });
   else loadSubtitles(null);
@@ -1226,6 +1226,9 @@ async function player(kind, id, s, e) {
   start(await firstReady(me), true);
 }
 
+// Amber's copies are often H.265, which many laptop browsers can't show: those ask it for H.264 copies only.
+const hevc = () => nativeHls() || ["hvc1.1.6.L120.90", "hev1.1.6.L120.90"].some((c) => (window.MediaSource || window.ManagedMediaSource)?.isTypeSupported?.(`video/mp4; codecs="${c}"`));
+const helperUrl = (n, path) => `${HELPER}/${n.toLowerCase()}/${path}${n === "Amber" && !hevc() ? "?h264=1" : ""}`;
 const lookup = (u) => fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }).then((r) => r.json()).catch(() => null);
 async function firstReady(me) {
   const done = {};
@@ -1414,7 +1417,7 @@ async function viaHelper(src) {
   finding("Finding the best stream");
   try {
     const path = me.t.kind === "tv" ? `tv/${me.t.id}/${me.s}/${me.e}` : `movie/${me.t.id}`;
-    const o = (await (me.pre[me.source] || fetch(`${HELPER}/${src}/${path}`).then((r) => r.json()))) || {};
+    const o = (await (me.pre[me.source] || fetch(helperUrl(me.source, path)).then((r) => r.json()))) || {};
     if (me !== P || me.dead) return;
     if (!o.ok || !o.url) { if (o.ok === false) srcResult(me.source, false); return next(); }
     play(o.url);
@@ -1549,7 +1552,7 @@ function prepareNext(me) {
   const path = `tv/${me.t.id}/${s}/${e}`;
   const pre = {};
   // Ask the sources that work best first; the rest are asked when the episode opens.
-  for (const n of me.order.slice(0, 3)) pre[n] = lookup(`${HELPER}/${n.toLowerCase()}/${path}`);
+  for (const n of me.order.slice(0, 3)) if (!EMBED[n]) pre[n] = lookup(helperUrl(n, path));
   const subs = fetch(`${HELPER}/wyzie?id=${me.t.id}&season=${s}&episode=${e}&language=en,fr,es,pt,ar`).then((r) => r.json()).then((a) => {
     const by = {};
     for (const o of Array.isArray(a) ? a : []) if (/^https:/.test(o.url || "")) (by[o.language] ||= []).push(o);
