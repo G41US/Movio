@@ -1,8 +1,7 @@
 set +e
-for p in castel streamflix xpass vidnest rivestream hdhub vidzee screenscape als; do
-  echo "== $p (with origin)"; curl -s -m 25 -H "Origin: https://flaxmovies.xyz" -H "Referer: https://flaxmovies.xyz/" -D /tmp/h "https://cutiepi.forilas852.workers.dev/$p?tmdb=1255833" | head -c 700; echo; grep -i "access-control-allow-origin\|^HTTP" /tmp/h
+for t in movie/1255833 tv/1399/1/1; do
+U=$(curl -s -m 40 https://movio-helper.g41us-jarvis.workers.dev/amber/$t | python3 -c "import json,sys;print(json.load(sys.stdin).get('url',''))")
+echo "== $t"; echo "${U:0:120}"
+curl -s -m 30 -D /tmp/h -H "Origin: https://g41us.github.io" "$U" > /tmp/b; grep -i "access-control-allow-origin\|content-type\|^HTTP" /tmp/h; head -c 600 /tmp/b; echo
+V=$(grep -v '^#' /tmp/b | head -1); [ -n "$V" ] && { case "$V" in http*) ;; *) V=$(python3 -c "import sys,urllib.parse;print(urllib.parse.urljoin(sys.argv[1],sys.argv[2]))" "$U" "$V");; esac; echo "-- variant ${V:0:120}"; curl -s -m 30 -D /tmp/h2 "$V" | head -c 500; echo; grep -i "^HTTP\|access-control" /tmp/h2; }
 done
-echo "== vidzee (no origin)"; curl -s -m 25 "https://cutiepi.forilas852.workers.dev/vidzee?tmdb=1255833" | head -c 300; echo
-echo "== thatis3word"; curl -s -m 25 -H "Origin: https://flaxmovies.xyz" "https://api.thatis3word.dev/api/movie/1255833" | head -c 900; echo
-echo "== astra"; curl -s -m 25 -H "Origin: https://flaxmovies.xyz" "https://astra0.thatis3word.dev/api/resolve?type=movie&id=1255833" | head -c 600; echo
-echo "== vidora"; curl -s -m 25 -H "Origin: https://moviesapi.to" -H "Referer: https://moviesapi.to/" "https://moviesapi.to/api/vidora/v1/movie/1255833" | head -c 600; echo
