@@ -16,7 +16,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
- * The film playing inside a source's own page (Server 4, Server 6, VIP: their video servers only answer the site's
+ * The film playing inside a source's own page (Prime, Swift, VIP: their video servers only answer the site's
  * player), driven by Movio's own controls. [send] passes a command to the page (see sniff.js "movio-cmd").
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

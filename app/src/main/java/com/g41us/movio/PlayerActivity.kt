@@ -119,7 +119,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         /** Sources whose video servers only answer the site's own player: it plays on the page, under Movio's controls. */
-        val PAGE_PLAYED = setOf("Server 4", "Server 6", "VIP")
+        val PAGE_PLAYED = setOf("Prime", "Swift", "VIP")
         /** [party]: a watch party's code (the player follows everyone in it); [host] if you started it. */
         fun start(context: Context, t: Title, season: Int, episode: Int, offline: String? = null, party: String? = null, host: Boolean = false) {
             Store.get(context).watched(t, season, episode)
@@ -332,6 +332,7 @@ class PlayerActivity : ComponentActivity() {
         val overlay = ComposeView(this)
         root.addView(webView, FrameLayout.LayoutParams(-1, -1))
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(overSubs, FrameLayout.LayoutParams(-1, -1))
         root.addView(fullscreen, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -386,7 +387,7 @@ class PlayerActivity : ComponentActivity() {
                                 .padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
-                Phase.WEB -> pagePlayer?.let { pp -> PlayerControls(pp, host, controlsVisible) { controlsVisible = it } } ?: AnimatedVisibility(webBar, enter = fadeIn(), exit = fadeOut()) {
+                Phase.WEB -> pagePlayer?.let { pp -> PlayerControls(pp, host, controlsVisible) { controlsVisible = it; placeSubtitles() } } ?: AnimatedVisibility(webBar, enter = fadeIn(), exit = fadeOut()) {
                     Row(
                         Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .75f), Color.Transparent)))
                             .safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -509,9 +510,8 @@ class PlayerActivity : ComponentActivity() {
         if (save && (phase == Phase.NATIVE || pagePlayer != null)) savePosition()
         if (pagePlayer != null) {
             pagePlayer?.release(); pagePlayer = null
-            ownCues = null; ownKey = null; shownCues = null; playerView.subtitleView?.setCues(emptyList())
-            playerView.setShutterBackgroundColor(android.graphics.Color.BLACK)
-            playerView.videoSurfaceView?.visibility = View.VISIBLE
+            ownCues = null; ownKey = null; shownCues = null
+            overSubs.setCues(emptyList()); overSubs.visibility = View.GONE
         }
         resumedAt = 0L
         auto = automatic
@@ -606,7 +606,7 @@ class PlayerActivity : ComponentActivity() {
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
         // Players that open an ad window on the first press and only play on the next one get a few more presses and more time.
-        val gated = source.name in setOf("Server 4", "Server 6", "VIP")
+        val gated = source.name in setOf("Prime", "Swift", "VIP")
         (if (gated) listOf(2_500L, 5_000L, 8_000L, 11_000L, 14_000L, 18_000L, 22_000L) else listOf(2_500L, 5_000L, 8_000L))
             .forEach { d -> main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) tapCentre() }, d) }
         main.postDelayed({ if (token == attempt && phase == Phase.FINDING && trying == null) { Ping.problem(this, source.name, name, "no stream found on the page", null); sourceFailed() } }, if (gated) 26_000 else 12_000)
@@ -779,7 +779,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * Server 4, Server 6 and VIP: their video servers refuse every player but the site's own, so the film plays on
+     * Prime, Swift and VIP: their video servers refuse every player but the site's own, so the film plays on
      * the page itself, blown up to fill the screen (nothing else of the site shows), under Movio's own controls.
      */
     private fun enterPage() {
@@ -790,13 +790,11 @@ class PlayerActivity : ComponentActivity() {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { pickOwnSubtitle(tracks) }
         })
         pp.setSubs(allSubs, I18n.subLang)
-        // Movio draws subtitles on its own (see-through) player view, laid over the page's film.
-        playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-        playerView.videoSurfaceView?.visibility = View.GONE
+        overSubs.visibility = View.VISIBLE
         phase = Phase.WEB
         webBar = false
         webView.evaluateJavascript("try{window.postMessage('movio-stage','*')}catch(e){}", null)
-        playerView.visibility = View.VISIBLE
+        playerView.visibility = View.GONE
         webView.visibility = View.VISIBLE
         controlsVisible = true
         failedSources.remove(sourceIndex)
@@ -1086,8 +1084,15 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Subtitles over a film playing on its page (Movio's player view is hidden then). */
+    private val overSubs by lazy { SubtitleView(this).apply { visibility = View.GONE } }
+    private val subView: SubtitleView? get() = if (pagePlayer != null) overSubs else playerView.subtitleView
+
     private fun applySubtitleStyle() {
-        val sv: SubtitleView = playerView.subtitleView ?: return
+        listOfNotNull(playerView.subtitleView, overSubs).forEach { styleSubs(it) }
+    }
+
+    private fun styleSubs(sv: SubtitleView) {
         val face = ResourcesCompat.getFont(this, R.font.jakarta_semibold)
         val fg = SubColors[subColorState].let { android.graphics.Color.argb((it.alpha * 255).toInt(), (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
         val (bg, edge) = when (subStyleState) {
@@ -1103,7 +1108,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Subtitles sit higher while the controls are showing so they never collide. */
     private fun placeSubtitles() {
-        playerView.subtitleView?.setBottomPaddingFraction(if (controlsVisible && phase == Phase.NATIVE) .24f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+        subView?.setBottomPaddingFraction(if (controlsVisible && (phase == Phase.NATIVE || pagePlayer != null)) .24f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
     }
 
     /** Manual timing on top of the automatic sync; applies instantly, no reload. */
@@ -1192,7 +1197,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun renderOwnSubs() {
         val cues = ownCues ?: return
-        val view = playerView.subtitleView ?: return
+        val view = subView ?: return
         val off = active.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val t = ((active.currentPosition - subOffsetState - ownFit.offset) / ownFit.scale).toLong()
         val now = if (off) emptyList() else cues.filter { t >= it.start && t < it.end && !SubAd.containsMatchIn(it.text) }

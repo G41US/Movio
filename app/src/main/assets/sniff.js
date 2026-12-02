@@ -63,7 +63,7 @@
   });
 })();
 
-/* Server 4, Server 6, VIP: the film plays here, on the page, under Movio's own controls. "movio-stage" blows the
+/* Prime, Swift, VIP: the film plays here, on the page, under Movio's own controls. "movio-stage" blows the
  * film up to fill the screen (and the frames holding it, up to the top page) and reports its state to Movio twice a
  * second; "movio-cmd:…" plays, pauses, seeks or changes speed. */
 (function () {

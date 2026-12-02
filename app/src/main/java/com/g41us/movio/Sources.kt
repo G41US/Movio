@@ -8,7 +8,7 @@ package com.g41us.movio
 data class StreamSource(val name: String, val base: String, val web: Boolean = false, val hidden: Boolean = false) {
     val direct get() = base.isEmpty()
 
-    fun url(kind: Kind, id: Int, s: Int, e: Int): String = if (name == "Server 6") (if (kind == Kind.MOVIE) "$base/$id" else "$base/$id/$s/$e")
+    fun url(kind: Kind, id: Int, s: Int, e: Int): String = if (name == "Swift") (if (kind == Kind.MOVIE) "$base/$id" else "$base/$id/$s/$e")
         else if (kind == Kind.MOVIE) "$base/movie/$id" + query(movie = true) else when (name) {
         "Club" -> "$base/tv/$id-$s-$e"
         else -> "$base/tv/$id/$s/$e" + query(movie = false)
@@ -16,7 +16,7 @@ data class StreamSource(val name: String, val base: String, val web: Boolean = f
 
     private fun query(movie: Boolean) = when (name) {
         "Vix" -> "?autoplay=true"
-        "Server 4" -> "?autoPlay=true"
+        "Prime" -> "?autoPlay=true"
         "Braflix" -> if (movie) "" else "?autonext=1&ds_lang=en"
         else -> ""
     }
@@ -34,8 +34,8 @@ object Sources {
         StreamSource("Azute", "https://vidrock.to", hidden = true),
         StreamSource("Flixify", "https://vidflix.club", hidden = true),
         // New films in HD (the servers 4 and 6 of solarmoviesz.org), caught from their page into Movio's player.
-        StreamSource("Server 4", "https://ythd.org/embed", hidden = true),
-        StreamSource("Server 6", "https://cinemaos.tech/player", hidden = true),
+        StreamSource("Prime", "https://ythd.org/embed", hidden = true),
+        StreamSource("Swift", "https://cinemaos.tech/player", hidden = true),
         // FlixMovie's VIP server.
         StreamSource("VIP", "https://embed.vidsrc.si/embed", hidden = true),
     )
@@ -49,12 +49,12 @@ object Sources {
         return if (kind == Kind.MOVIE && y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) "Club" else "Main"
     }
     fun second(kind: Kind, year: String?) = if (first(kind, year) == "Club") "Main" else "Club"
-    /** What plays first: new films start on server 4 (HD), everything else as [first]. */
+    /** What plays first: new films start on Prime (HD), everything else as [first]. */
     fun lead(kind: Kind, year: String?) = order(kind, year).first()
-    /** New films: server 4 and VIP first (HD), then Club and Main; server 6 (often a cinema copy) last. Everything else: Main, then Club. */
-    fun order(kind: Kind, year: String?) = if (first(kind, year) == "Club") listOf("Server 4", "VIP", "Club", "Main", "Server 6") else listOf(first(kind, year), second(kind, year))
+    /** New films: Prime, then Swift, VIP, Club and Main. Everything else: Main, then Club. */
+    fun order(kind: Kind, year: String?) = if (first(kind, year) == "Club") listOf("Prime", "Swift", "VIP", "Club", "Main") else listOf(first(kind, year), second(kind, year))
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
-    fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Server 4", "Server 6" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
+    fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Prime", "Swift" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 
     /** Tried in order when a source can't play a title (or plays the wrong one). */
     val fallbackOrder = all.indices.filter { !all[it].web && !all[it].direct }.take(8) + all.indices.filter { all[it].direct }
