@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (relayed: ${synchronized(relayed) { relayed.size / 1000 }} KB in ${synchronized(relayed) { relayed.keys.size }} files)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (relayed: ${synchronized(relayed) { relayed.bytes / 1000 }} KB in ${synchronized(relayed) { relayed.keys.size }} files)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -592,7 +592,7 @@ class PlayerActivity : ComponentActivity() {
         webView.onResume()
         webView.visibility = View.VISIBLE
         // VIP is FlixMovie's player and expects to be opened from there; the rest are happy with any site.
-        synchronized(relayed) { relayed.clear(); relayed.size = 0 }; relaying = false; pageJar.clear()
+        synchronized(relayed) { relayed.clear(); relayed.bytes = 0 }; relaying = false; pageJar.clear()
         webView.loadUrl(url, mapOf("Referer" to Sources.referer(source.name)))
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
@@ -946,13 +946,13 @@ class PlayerActivity : ComponentActivity() {
     private var sentHeaders = ""
     /** Every file the page loaded through Movio, by address (newest last; the oldest go past ~200 MB). */
     private val relayed = object : LinkedHashMap<String, ByteArray>() {
-        var size = 0L
+        var bytes = 0L
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean {
-            if (size <= 200_000_000L || eldest == null) return false
-            size -= eldest.value.size; return true
+            if (bytes <= 200_000_000L || eldest == null) return false
+            bytes -= eldest.value.size; return true
         }
     }
-    private fun keep(u: String, b: ByteArray) = synchronized(relayed) { relayed.remove(u)?.let { relayed.size -= it.size }; relayed.size += b.size; relayed[u] = b }
+    private fun keep(u: String, b: ByteArray) = synchronized(relayed) { relayed.remove(u)?.let { relayed.bytes -= it.size }; relayed.bytes += b.size; relayed[u] = b }
     private fun relayedFile(u: String): ByteArray? = synchronized(relayed) { relayed[u] }
     @Volatile private var relaying = false
     private val staticFile = Regex("\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|vtt|srt)$")
