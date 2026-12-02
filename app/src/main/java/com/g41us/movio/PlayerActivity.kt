@@ -373,7 +373,8 @@ class PlayerActivity : ComponentActivity() {
                 Phase.NATIVE -> {
                     @Suppress("UNUSED_VARIABLE") val rev = partyRev
                     val blocking = party?.let { p -> (partyHost && !partyStarted) || (p.others.any { it.waiting } && (p.st?.playing == true || p.st?.held == true)) } == true
-                    if (!blocking) PlayerControls(exo, host, controlsVisible) { controlsVisible = it; placeSubtitles() }
+                    // (TV: while the source list is open the controls step aside, so the remote stays in the list.)
+                    if (!blocking && !(tvDevice && sourcesOpen)) PlayerControls(exo, host, controlsVisible) { controlsVisible = it; placeSubtitles() }
                     party?.let { PartyLayer(it) }
                     if (resumedAt > 0) Row(
                         Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(start = 24.dp, bottom = if (controlsVisible) 112.dp else 28.dp)
@@ -387,7 +388,7 @@ class PlayerActivity : ComponentActivity() {
                                 .padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
-                Phase.WEB -> pagePlayer?.let { pp -> PlayerControls(pp, host, controlsVisible) { controlsVisible = it; placeSubtitles() } } ?: AnimatedVisibility(webBar, enter = fadeIn(), exit = fadeOut()) {
+                Phase.WEB -> pagePlayer?.let { pp -> if (!(tvDevice && sourcesOpen)) PlayerControls(pp, host, controlsVisible) { controlsVisible = it; placeSubtitles() } } ?: AnimatedVisibility(webBar, enter = fadeIn(), exit = fadeOut()) {
                     Row(
                         Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .75f), Color.Transparent)))
                             .safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -466,13 +467,19 @@ class PlayerActivity : ComponentActivity() {
             Spacer(Modifier.height(4.dp))
             Text("If one doesn't play, try another.", color = Muted, fontSize = 12.sp, style = jakarta())
             Spacer(Modifier.height(10.dp))
-            val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (sourceIndex - 2).coerceAtLeast(0))
+            // In the order Movio tries them, then any other sources you can pick.
+            val shown = remember(sourceIndex) {
+                (Sources.order(kind, year).map { Sources.index(it) } + Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }).distinct()
+            }
+            val at = shown.indexOf(sourceIndex).coerceAtLeast(0)
+            val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 2).coerceAtLeast(0))
             val pick = remember { androidx.compose.ui.focus.FocusRequester() }
-            // Remote: start on the source that's playing now.
-            LaunchedEffect(Unit) { if (tvDevice) { kotlinx.coroutines.delay(250); runCatching { pick.requestFocus() } } }
+            // Remote: start on the source that's playing now (a few tries: the list may still be sliding in).
+            LaunchedEffect(Unit) { if (tvDevice) repeat(6) { kotlinx.coroutines.delay(120); if (runCatching { pick.requestFocus() }.isSuccess) return@LaunchedEffect } }
             LazyColumn(state = list) {
-                itemsIndexed(Sources.all) { i, s -> if (!s.hidden || i == sourceIndex || s.name in Sources.order(kind, year)) {
-                    val selected = i == sourceIndex
+                itemsIndexed(shown) { k, i -> run {
+                    val s = Sources.all[i]
+                    val selected = k == at
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 3.dp)
                             .then(if (selected) androidx.compose.ui.Modifier.focusRequester(pick) else androidx.compose.ui.Modifier)
