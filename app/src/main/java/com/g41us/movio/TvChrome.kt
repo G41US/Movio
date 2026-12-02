@@ -49,7 +49,7 @@ private class RailItem(val label: String, val icon: Int, val active: Boolean, va
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit, onSettings: () -> Unit, open: Boolean, onOpen: (Boolean) -> Unit, onRight: () -> Unit) {
-    val w by animateDpAsState(if (open) 270.dp else TvRailWidth, tween(220), label = "rail")
+    val w by animateDpAsState(if (open) 250.dp else TvRailWidth, tween(220), label = "rail")
     val items = listOf(
         RailItem("Home", R.drawable.ic_home, top == null && tab == Tab.HOME) { onTab(Tab.HOME) },
         RailItem("Search", R.drawable.ic_search, top == null && tab == Tab.SEARCH) { onTab(Tab.SEARCH) },
@@ -68,8 +68,8 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
     val picked: (RailItem) -> Unit = { item -> item.onClick(); scope.launch { kotlinx.coroutines.delay(200); onRight(); kotlinx.coroutines.delay(250); onRight() } }
     Box(
         Modifier.fillMaxHeight().width(w)
-            // Open: a dark wash so the names read. Folded: nothing here; the icons sit in a floating glass pill.
-            .background(if (open) Brush.horizontalGradient(0f to Ink, .72f to Ink.copy(alpha = .94f), 1f to Color.Transparent)
+            // Open: only a light shade beside the pill (the pill itself grows to show the names).
+            .background(if (open) Brush.horizontalGradient(0f to Ink.copy(alpha = .6f), 1f to Color.Transparent)
                 else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
             .onFocusChanged { onOpen(it.hasFocus) }
             .onPreviewKeyEvent { e ->
@@ -85,11 +85,15 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
         // (All nine fit on a 1080p TV: 38 dp each, centred under the logo.)
         Column(Modifier.fillMaxSize().padding(top = 58.dp, bottom = 10.dp), verticalArrangement = Arrangement.Center) {
             // Folded: the icons in one floating glass pill. Open: the same list with names.
+            // The pill grows sideways (a soft spring) when the remote comes onto it, and folds back when it leaves.
+            val pillW by androidx.compose.animation.core.animateDpAsState(if (open) 212.dp else 48.dp,
+                androidx.compose.animation.core.spring(dampingRatio = .82f, stiffness = 420f), label = "pill")
+            val shade by androidx.compose.animation.core.animateFloatAsState(if (open) .92f else .62f, tween(220), label = "shade")
             Column(
-                Modifier.padding(start = 12.dp).then(if (open) Modifier.fillMaxWidth() else Modifier.width(48.dp))
+                Modifier.padding(start = 12.dp).width(pillW)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(if (open) Color.Transparent else Color(0xFF16171F).copy(alpha = .62f))
-                    .border(1.dp, if (open) Color.Transparent else Color.White.copy(alpha = .12f), RoundedCornerShape(24.dp))
+                    .background(Color(0xFF16171F).copy(alpha = shade))
+                    .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(24.dp))
                     .padding(vertical = 4.dp),
             ) { items.forEach { RailButton(it, open) { picked(it) } } }
         }
@@ -101,24 +105,27 @@ private fun RailButton(item: RailItem, open: Boolean, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(
         Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-            .then(if (open) Modifier.fillMaxWidth().padding(end = 12.dp) else Modifier.size(38.dp))
+            .fillMaxWidth()
             .height(38.dp)
             .clip(CircleShape)
             // The page you're on: a white bubble. The one the remote is on: a soft light one (white when it's both).
-            .background(when { item.active && !open -> Color.White; focused -> Color.White.copy(alpha = if (open) .2f else .28f); item.active -> Color.White.copy(alpha = .1f); else -> Color.Transparent })
+            .background(when { focused -> Color.White; item.active -> Color.White.copy(alpha = if (open) .14f else 1f); else -> Color.Transparent })
             .focusRequester(item.focus)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onPick)
             .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (open) Arrangement.Start else Arrangement.Center,
+        horizontalArrangement = Arrangement.Start,
     ) {
-        val tint = when { item.active && !open -> Ink; focused || item.active -> Color.White; else -> Color.White.copy(alpha = .55f) }
-        Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(20.dp))
-        if (open) {
-            Spacer(Modifier.width(16.dp))
-            Text(item.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (focused || item.active) Color.White else Soft,
-                style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The one the remote is on: white with dark icon and name. The page you're on (folded): the same white bubble.
+        val lit = focused || (item.active && !open)
+        val tint = when { lit -> Ink; item.active -> Color.White; else -> Color.White.copy(alpha = .55f) }
+        Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.padding(start = 0.dp).size(20.dp))
+        val a by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, tween(if (open) 260 else 90, delayMillis = if (open) 90 else 0), label = "name")
+        if (a > 0f) {
+            Spacer(Modifier.width(14.dp))
+            Text(item.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (lit) Ink else if (item.active) Color.White else Soft,
+                style = jakarta(), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.graphicsLayer { alpha = a; translationX = (1 - a) * -10.dp.toPx() })
         }
     }
 }
