@@ -9,13 +9,18 @@ async def main():
             pg = await ctx.new_page()
             await pg.goto("https://cinejoy.pk/", wait_until="networkidle", timeout=60000)
             await pg.wait_for_timeout(4000)
+            try: await pg.get_by_text("Got it!").click(timeout=3000); await pg.wait_for_timeout(1500)
+            except Exception: pass
             await pg.screenshot(path=f"shots/{name}-top.png")
             await pg.screenshot(path=f"shots/{name}-full.png", full_page=True)
             # a title page, if there is a card link
             links = await pg.eval_on_selector_all("a[href]", "els => els.map(e => e.href).filter(h => /movie|title|watch|tv|detail/i.test(h)).slice(0, 3)")
             print(name, links)
             if links:
-                await pg.goto(links[0], wait_until="networkidle", timeout=60000); await pg.wait_for_timeout(3000)
+                await pg.mouse.wheel(0, 900); await pg.wait_for_timeout(1500); await pg.screenshot(path=f"shots/{name}-rows.png")
+                cards = await pg.eval_on_selector_all("a[href*='/movie/'], a[href*='/tv/'], a[href*='/watch']", "els => els.map(e => e.href).slice(0, 2)")
+                print(name, "cards", cards)
+                await pg.goto(cards[0] if cards else links[0], wait_until="networkidle", timeout=60000); await pg.wait_for_timeout(3000)
                 await pg.screenshot(path=f"shots/{name}-title.png")
             await ctx.close()
         await b.close()
