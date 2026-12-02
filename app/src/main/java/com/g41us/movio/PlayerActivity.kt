@@ -349,7 +349,7 @@ class PlayerActivity : ComponentActivity() {
             // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
             if (!intent.getBooleanExtra("demo_slow", false)) start(Sources.index(firstSource), automatic = true)
         }
-        lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); kotlinx.coroutines.delay(2000) } }
+        lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); pagePlayer?.setSubs(allSubs, I18n.subLang); kotlinx.coroutines.delay(2000) } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -507,7 +507,12 @@ class PlayerActivity : ComponentActivity() {
         cacheAllowed = useCache
         // Only save when staying on the same episode (e.g. switching source); episode changes save before moving.
         if (save && (phase == Phase.NATIVE || pagePlayer != null)) savePosition()
-        pagePlayer?.release(); pagePlayer = null
+        if (pagePlayer != null) {
+            pagePlayer?.release(); pagePlayer = null
+            ownCues = null; ownKey = null; shownCues = null; playerView.subtitleView?.setCues(emptyList())
+            playerView.setShutterBackgroundColor(android.graphics.Color.BLACK)
+            playerView.videoSurfaceView?.visibility = View.VISIBLE
+        }
         resumedAt = 0L
         auto = automatic
         if (!automatic) { autoTried = 0; prefs.edit().putString("source2", Sources.all[index].name).apply() }
@@ -781,10 +786,17 @@ class PlayerActivity : ComponentActivity() {
         if (pagePlayer != null) return
         val pp = PagePlayer(mainLooper) { c -> webView.evaluateJavascript("try{window.postMessage('movio-cmd:$c','*')}catch(e){}", null) }
         pagePlayer = pp
+        pp.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { pickOwnSubtitle(tracks) }
+        })
+        pp.setSubs(allSubs, I18n.subLang)
+        // Movio draws subtitles on its own (see-through) player view, laid over the page's film.
+        playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+        playerView.videoSurfaceView?.visibility = View.GONE
         phase = Phase.WEB
         webBar = false
         webView.evaluateJavascript("try{window.postMessage('movio-stage','*')}catch(e){}", null)
-        playerView.visibility = View.GONE
+        playerView.visibility = View.VISIBLE
         webView.visibility = View.VISIBLE
         controlsVisible = true
         failedSources.remove(sourceIndex)
@@ -1181,7 +1193,7 @@ class PlayerActivity : ComponentActivity() {
     private fun renderOwnSubs() {
         val cues = ownCues ?: return
         val view = playerView.subtitleView ?: return
-        val off = exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val off = active.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val t = ((active.currentPosition - subOffsetState - ownFit.offset) / ownFit.scale).toLong()
         val now = if (off) emptyList() else cues.filter { t >= it.start && t < it.end && !SubAd.containsMatchIn(it.text) }
         if (now == shownCues) return
