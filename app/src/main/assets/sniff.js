@@ -56,9 +56,21 @@
 (function () {
   var muted = false, timer = 0;
   function hush() { try { document.querySelectorAll('video,audio').forEach(function (m) { m.muted = true; try { m.pause(); } catch (e) {} }); } catch (e) {} }
+  // Relayed sources: silent but still playing (its player loads the film for Movio's), following Movio's spot.
+  function quiet() { try { document.querySelectorAll('video,audio').forEach(function (m) { m.muted = true; m.volume = 0; }); } catch (e) {} }
+  function follow(msg) {
+    var p = msg.split(':'), at = parseFloat(p[1]), go = p[2] === '1';
+    try { document.querySelectorAll('video').forEach(function (v) {
+      v.muted = true; v.volume = 0;
+      if (Math.abs(v.currentTime - at) > 8) v.currentTime = at;
+      if (go && v.paused) { var r = v.play(); if (r && r.catch) r.catch(function () {}); } else if (!go && !v.paused) v.pause();
+    }); } catch (e) {}
+  }
   function pass(msg) { try { for (var i = 0; i < window.frames.length; i++) window.frames[i].postMessage(msg, '*'); } catch (e) {} }
   window.addEventListener('message', function (e) {
     if (e.data === 'movio-mute') { if (!muted) { muted = true; hush(); clearInterval(timer); timer = setInterval(function () { if (muted) hush(); }, 700); } pass('movio-mute'); }
+    else if (e.data === 'movio-quiet') { quiet(); pass('movio-quiet'); }
+    else if (typeof e.data === 'string' && e.data.indexOf('movio-sync:') === 0) { follow(e.data); pass(e.data); }
     else if (e.data === 'movio-unmute') { muted = false; clearInterval(timer); try { document.querySelectorAll('video,audio').forEach(function (m) { m.muted = false; }); } catch (x) {} pass('movio-unmute'); }
   });
 })();

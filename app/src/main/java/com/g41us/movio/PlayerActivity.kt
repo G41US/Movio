@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
                 override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (cookies: ${pageJar.values.flatMap { it.keys }}; caught first: ${caught.entries.joinToString { (k, v) -> k.takeLast(50) + " = " + String(v).take(160).replace("\n", " ") }})" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, (if (viaPage) "start (relayed: ${synchronized(relayed) { relayed.size / 1000 }} KB in ${synchronized(relayed) { relayed.keys.size }} files)" else if (viaChrome) "start (chrome engine)" else "start") + " | " + sentHeaders, trying?.url, error, SystemClock.uptimeMillis() - startedAt)
                     onStreamFailed()
                 }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -345,7 +345,7 @@ class PlayerActivity : ComponentActivity() {
             // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
             if (!intent.getBooleanExtra("demo_slow", false)) start(Sources.index(firstSource), automatic = true)
         }
-        lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); kotlinx.coroutines.delay(2000) } }
+        lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); syncPage(); kotlinx.coroutines.delay(2000) } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -592,7 +592,7 @@ class PlayerActivity : ComponentActivity() {
         webView.onResume()
         webView.visibility = View.VISIBLE
         // VIP is FlixMovie's player and expects to be opened from there; the rest are happy with any site.
-        caught.clear(); caughtHost = null; pageJar.clear()
+        synchronized(relayed) { relayed.clear(); relayed.size = 0 }; relaying = false; pageJar.clear()
         webView.loadUrl(url, mapOf("Referer" to Sources.referer(source.name)))
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
         // Many players wait for a tap on play; tap the middle for the viewer.
@@ -752,8 +752,8 @@ class PlayerActivity : ComponentActivity() {
 
     private fun showWeb(reload: Boolean) {
         // The page was kept off its video server while Movio's player tried it: it needs a fresh start to play.
-        val reload = reload || caughtHost != null
-        caughtHost = null
+        val reload = reload || relaying
+        relaying = false
         if (phase == Phase.NATIVE) savePosition()
         exo.pause()
         webView.evaluateJavascript("try{window.postMessage('movio-unmute','*')}catch(e){}", null)
@@ -776,7 +776,8 @@ class PlayerActivity : ComponentActivity() {
         if (s.url in rejected || candidates.any { it.url == s.url }) return
         candidates.add(s)
         // Movio's player takes it from here: the hidden page mustn't keep playing (and be heard) underneath.
-        if (phase != Phase.WEB) webView.evaluateJavascript("try{window.postMessage('movio-mute','*')}catch(e){}", null)
+        // (Relayed sources: the page keeps playing silently, since its player loads the film for Movio's.)
+        if (phase != Phase.WEB) webView.evaluateJavascript("try{window.postMessage('${if (source.name in PAGE_LOADED) "movio-quiet" else "movio-mute"}','*')}catch(e){}", null)
         if (trying == null && phase != Phase.NATIVE) tryNext()
     }
 
@@ -812,7 +813,7 @@ class PlayerActivity : ComponentActivity() {
         val cronet = if (source.name !in Source.HELPED && !source.direct) Net.cronet(this) else null
         viaChrome = cronet != null
         sentHeaders = headers.entries.joinToString(" ") { (k, v) -> "$k=${v.take(90)}" } + " ua=" + ua.takeLast(40)
-        viaPage = caught.containsKey(s.url)
+        viaPage = relayedFile(s.url) != null
         val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
             CookieManager.getInstance().getCookie(s.url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
             androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, java.util.concurrent.Executors.newFixedThreadPool(4))
@@ -825,7 +826,7 @@ class PlayerActivity : ComponentActivity() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
         val load: androidx.media3.datasource.DataSource.Factory =
-            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(caught, { u -> pageConnection(u, pageSent) }, ::keepCookies) }
+            if (viaPage) androidx.media3.datasource.DataSource.Factory { PageDataSource(::relayedFile, { u -> pageConnection(u, pageSent) }, ::keepCookies) }
             else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val pageTracks = pageSubs.filter { u -> subtitleTracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
         val subs = (subtitleTracks + pageTracks).map { t ->
@@ -940,18 +941,26 @@ class PlayerActivity : ComponentActivity() {
     }
     private var refusals = 0
     private var viaChrome = false
-    /** A playlist Movio fetched in the page's place (see [fetchFirst]); its player reads it from here. */
+    /** Playing from what the hidden page loaded (see [relay]): Movio's player reads it from [relayed]. */
     private var viaPage = false
     private var sentHeaders = ""
-    private val caught = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
-    /** The video server whose playlist was caught: the hidden page may not load anything more from it. */
-    @Volatile private var caughtHost: String? = null
+    /** Every file the page loaded through Movio, by address (newest last; the oldest go past ~200 MB). */
+    private val relayed = object : LinkedHashMap<String, ByteArray>() {
+        var size = 0L
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean {
+            if (size <= 200_000_000L || eldest == null) return false
+            size -= eldest.value.size; return true
+        }
+    }
+    private fun keep(u: String, b: ByteArray) = synchronized(relayed) { relayed.remove(u)?.let { relayed.size -= it.size }; relayed.size += b.size; relayed[u] = b }
+    private fun relayedFile(u: String): ByteArray? = synchronized(relayed) { relayed[u] }
+    @Volatile private var relaying = false
     private val staticFile = Regex("\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|vtt|srt)$")
 
-    /** The headers the page sent with the caught playlist: Movio's player sends the same for everything after it. */
+    /** The headers the page sent with its playlist: anything Movio's player must fetch itself goes out the same way. */
     @Volatile private var pageSent: Map<String, String> = emptyMap()
 
-    /** One request made exactly the way Movio makes the page's (the way that server answers). */
+    /** One request made the way Movio makes the page's. */
     private fun pageConnection(u: String, sent: Map<String, String>): java.net.HttpURLConnection {
         val c = (Net.cronet(this)?.openConnection(java.net.URL(u)) ?: java.net.URL(u).openConnection()) as java.net.HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 20_000
@@ -964,10 +973,7 @@ class PlayerActivity : ComponentActivity() {
         return c
     }
 
-    /**
-     * Cookies a video server hands Movio's requests (a session the next playlist needs): kept here, since the
-     * page never sees answers Movio fetched for it.
-     */
+    /** Cookies a video server hands out on Movio's requests (the page never sees those answers' headers). */
     private val pageJar = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     private fun keepCookies(c: java.net.HttpURLConnection) {
         val set = c.headerFields.entries.filter { it.key.equals("set-cookie", true) }.flatMap { it.value }
@@ -976,18 +982,35 @@ class PlayerActivity : ComponentActivity() {
         pageJar[host] = pageJar[host].orEmpty() + set.map { it.substringBefore(';').trim() }.filter { it.contains('=') }.associateBy { it.substringBefore('=') }
     }
 
+    /** A master playlist with only its best picture left, so the page (and so Movio) loads HD. */
+    private fun bestOnly(text: String): String {
+        val lines = text.lines()
+        val best = lines.indices.filter { lines[it].startsWith("#EXT-X-STREAM-INF") && it + 1 < lines.size }
+            .maxByOrNull { Regex("BANDWIDTH=(\\d+)").find(lines[it])?.groupValues?.get(1)?.toLongOrNull() ?: 0 } ?: return text
+        val out = mutableListOf<String>()
+        var skip = false
+        lines.forEachIndexed { k, l ->
+            when {
+                skip -> skip = false
+                l.startsWith("#EXT-X-STREAM-INF") && k != best -> skip = true
+                l.startsWith("#EXT-X-I-FRAME-STREAM-INF") -> {}
+                else -> out += l
+            }
+        }
+        return out.joinToString("\n")
+    }
+
     /**
-     * Some video servers (Server 4, Server 6, VIP) answer each link once: whoever loads it first gets it, everyone
-     * after is refused. So on those sources Movio makes the page's requests itself, keeps the playlist for its own
-     * player, and stops the page loading anything more from that server, leaving the video files to Movio's player.
+     * Server 4, Server 6 and VIP's video servers answer each link once, and only like this: whoever asks first
+     * gets it, everyone after is refused. So Movio makes every request the hidden page makes, hands the page its
+     * answer and keeps a copy: the page's player (silent, out of sight) keeps loading the film, and Movio's own
+     * player plays those same files from the copies.
      */
-    private fun fetchFirst(request: WebResourceRequest, host: String, path: String): WebResourceResponse? {
-        if (source.name !in PAGE_LOADED || phase != Phase.FINDING) return null
+    private fun relay(request: WebResourceRequest, host: String, path: String): WebResourceResponse? {
+        if (source.name !in PAGE_LOADED || (phase != Phase.FINDING && phase != Phase.NATIVE)) return null
         if (request.method != "GET" || request.isForMainFrame || sameSite(host, pageHost) || "cloudflare" in host || staticFile.containsMatchIn(path)) return null
         val sent = request.requestHeaders.orEmpty()
         if (sent.entries.any { it.key.equals("accept", true) && (it.value.contains("text/html") || it.value.startsWith("image/")) }) return null
-        // Playlist caught: the page loads nothing more (its next playlists and video parts may sit on other servers).
-        if (caughtHost != null) return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         val u = request.url.toString()
         return runCatching {
             val c = pageConnection(u, sent)
@@ -996,22 +1019,30 @@ class PlayerActivity : ComponentActivity() {
             val heads = c.headerFields.filterKeys { it != null && it.lowercase() !in setOf("content-encoding", "content-length", "transfer-encoding") }
                 .mapValues { it.value.joinToString(", ") }
             val type = c.contentType.orEmpty()
-            val input = java.io.BufferedInputStream(if (code >= 400) c.errorStream ?: ByteArrayInputStream(ByteArray(0)) else c.inputStream)
-            // Video files go straight through; only small text answers are looked at.
-            val body: java.io.InputStream = if (type.startsWith("video/") || c.contentLengthLong > 2_000_000) input else {
-                val all = input.readBytes()
-                if (code in 200..299 && all.size >= 7 && String(all, 0, 7) == "#EXTM3U") {
-                    caught[u] = all
+            val input = if (code >= 400) c.errorStream ?: ByteArrayInputStream(ByteArray(0)) else c.inputStream
+            var all = input.readBytes()
+            if (code in 200..299) {
+                val text = if (all.size >= 7 && String(all, 0, 7) == "#EXTM3U") String(all) else null
+                if (text != null && "#EXT-X-STREAM-INF" in text) all = bestOnly(text).toByteArray()
+                keep(u, all)
+                relaying = true
+                // The film's own playlist (not the list of qualities): Movio's player starts from it.
+                if (text != null && "#EXTINF" in text) {
                     pageSent = sent
-                    caughtHost = host
                     val headers = sent.filterKeys { it.lowercase() !in setOf("accept-encoding", "range") }
                     main.post { if (phase == Phase.FINDING) onCandidate(Stream(u, headers, hls = true)) }
                 }
-                ByteArrayInputStream(all)
             }
             WebResourceResponse(type.substringBefore(";").ifBlank { "application/octet-stream" }, null, code,
-                c.responseMessage?.takeIf { it.isNotBlank() } ?: "OK", heads, body)
+                c.responseMessage?.takeIf { it.isNotBlank() } ?: "OK", heads, ByteArrayInputStream(all))
         }.getOrNull()
+    }
+
+    /** The hidden page plays along, silent, at Movio's spot, so it keeps loading what Movio's player needs next. */
+    private fun syncPage() {
+        if (!viaPage || phase != Phase.NATIVE) return
+        val msg = "movio-sync:" + exo.currentPosition / 1000.0 + ":" + (if (exo.playWhenReady) 1 else 0)
+        webView.evaluateJavascript("try{window.postMessage('$msg','*')}catch(e){}", null)
     }
 
     /** Near the end of an episode: get the next one's subtitles, intro times and episode list ready. */
@@ -1722,7 +1753,7 @@ class PlayerActivity : ComponentActivity() {
                 if (!sameSite(host, pageHost) && AdBlock.blocks(host)) return empty
                 val u = uri.toString()
                 val path = (uri.path ?: "").lowercase()
-                if (request.method == "GET") fetchFirst(request, host, path)?.let { return it }
+                if (request.method == "GET") relay(request, host, path)?.let { return it }
                 if ((path.endsWith(".vtt") || path.endsWith(".srt")) && !AdBlock.blocks(host)) main.post { if (phase == Phase.FINDING) pageSubs.add(u) }
                 // A page handing over a plain video file (e.g. Vidsrc HD's "dash-proxy?url=….mp4").
                 if (u.contains("proxy?url=", ignoreCase = true) && u.contains(".mp4", ignoreCase = true)) {

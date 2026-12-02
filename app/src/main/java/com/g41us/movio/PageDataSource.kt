@@ -9,12 +9,12 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 
 /**
- * For servers that only answer the page: playlists Movio caught in the page's place come from [caught], and
- * everything after loads through [open], the same way Movio made the page's own requests.
+ * For servers that answer each link once: files come from what the hidden page loaded through Movio ([relayed]),
+ * waiting a while for ones the page hasn't reached yet; only if it never does, Movio asks for it itself ([open]).
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PageDataSource(
-    private val caught: Map<String, ByteArray>,
+    private val relayed: (String) -> ByteArray?,
     private val open: (String) -> HttpURLConnection,
     private val answered: (HttpURLConnection) -> Unit,
 ) : BaseDataSource(true) {
@@ -30,7 +30,9 @@ class PageDataSource(
         val u = dataSpec.uri.toString()
         val stream: InputStream
         var size: Long
-        val cached = caught[u]
+        var cached = relayed(u)
+        val until = System.currentTimeMillis() + 25_000
+        while (cached == null && System.currentTimeMillis() < until) { Thread.sleep(200); cached = relayed(u) }
         if (cached != null) {
             stream = cached.inputStream()
             size = cached.size.toLong()
