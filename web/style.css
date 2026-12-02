@@ -689,6 +689,8 @@ h2 { font-weight: 700; }
   #tabs a.on svg { display: block; }
   #tabs a:hover:not(.on) { background: rgba(255,255,255,.08); color: #fff; }
   .pfp { top: 23px; }
+  #tabs { pointer-events: none; }   /* the full-width bar sat over the profile button; only its pill takes clicks */
+  #tabs .tpill { pointer-events: auto; }
   main { position: fixed; top: 0; padding-bottom: 60px; }   /* the page scrolls inside it on laptops */
   .pad-top { padding-top: 100px; }
   .hero { height: 92vh; max-height: 880px; }
