@@ -179,8 +179,16 @@ img[src=""] { opacity: 0; }
 .stage iframe.embed ~ .subs { z-index: 3; }
 .eover { position: absolute; inset: 0; z-index: 2; display: none; }
 .eover.live { display: block; }
-/* Covers the site's own control bar (some players ignore being told to hide it). */
-.eover.live::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 76px; background: linear-gradient(transparent, #000 55%); pointer-events: none; }
+/* Covers the site's own title and control bar (its players ignore being told to hide them). */
+.eover.live::before, .eover.live::after { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; }
+.eover.live::before { bottom: 0; height: 130px; background: linear-gradient(transparent, #000 45%); }
+.eover.live::after { top: 0; height: 90px; background: linear-gradient(#000 40%, transparent); }
+/* Before it plays with sound: taps reach the film; Movio's controls wait. */
+.eover.tap { pointer-events: none; }
+.eover.tap .ebig, .eover.tap .ebar, .eover.tap::before, .eover.tap::after { display: none; }
+.eover .ehint { display: none; position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 8px 14px; border-radius: 999px; white-space: nowrap;
+  background: rgba(20,20,28,.7); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); color: #fff; font-size: 13px; font-weight: 700; }
+.eover.tap .ehint { display: block; }
 .eover .ebig { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center;
   background: rgba(20,20,28,.55); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.18); color: #fff; }
 .eover .ebig svg { width: 30px; height: 30px; fill: #fff; }

@@ -1094,11 +1094,12 @@ const shown = (n) => n !== "Mist";
 // (a browser won't let Movio's controls reach a film on another site).
 // Prime and VIP's player takes no orders, but starts where it's told and can hide its own controls
 // (startAt, autoplay, controls: its published options), so Movio's controls drive it by reloading it at the right spot.
+// It never starts by itself: a phone only plays a film's sound after a tap on the film itself.
 const at = (x) => (x > 1 ? `&startAt=${Math.floor(x)}` : "");
 const EMBED = {
-  Prime: (t, s, e, x) => (t.kind === "movie" ? `https://ythd.org/embed/movie/${t.id}` : `https://ythd.org/embed/tv/${t.id}/${s}/${e}`) + `?autoPlay=true&autoplay=1&controls=false${at(x)}`,
+  Prime: (t, s, e, x) => (t.kind === "movie" ? `https://ythd.org/embed/movie/${t.id}` : `https://ythd.org/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
   Swift: (t, s, e) => t.kind === "movie" ? `https://cinemaos.tech/player/${t.id}` : `https://cinemaos.tech/player/${t.id}/${s}/${e}`,
-  VIP: (t, s, e, x) => (t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=1&controls=false${at(x)}`,
+  VIP: (t, s, e, x) => (t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
 };
 const embedsFor = (t) => (firstSrc(t) === "Club" ? Object.keys(EMBED) : []);
 const sourceOrder = () => OWN;
@@ -1259,11 +1260,12 @@ function embed(name) {
   const ctl = true;
   const saved = positions[posKey(me.t, me.s, me.e)];
   const from = saved && saved[0] > 30 && (!saved[1] || saved[0] < saved[1] - 60) ? saved[0] : 0;
-  me.emb = { t: from, dur: saved?.[1] || 0, playing: false, at: Date.now(), ctl, live: false, reload: !EMBED_CMD.has(name), from };
+  me.emb = { t: from, dur: saved?.[1] || 0, playing: false, at: Date.now(), ctl, live: false, reload: !EMBED_CMD.has(name), from, tapFirst: true };
   st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e, from)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
     ${ctl ? `<div class="eover"><button class="ebig" aria-label="Play or pause"></button>
       <div class="ebar"><button class="eb" data-d="-10">−10</button><span class="et">0:00</span>
-      <input class="eseek" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="ed">0:00</span><button class="eb" data-d="10">+10</button></div></div>` : ""}
+      <input class="eseek" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="ed">0:00</span><button class="eb" data-d="10">+10</button></div>
+      <div class="ehint">${I.t("Tap the film to start it with sound")}</div></div>` : ""}
     <div class="subs"></div>`;
   if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); }
   if (ctl) embedControls(me);
@@ -1277,7 +1279,8 @@ const EMBED_CMD = new Set(["Swift"]);
 function embedLoad(t, play = true) {
   const e = P?.emb, f = document.querySelector("#stage iframe.embed");
   if (!e || !f) return;
-  Object.assign(e, { t, playing: play, at: Date.now(), hold: Date.now() + 4000 });
+  Object.assign(e, { t, playing: false, at: Date.now(), hold: Date.now() + 4000, tapFirst: play });
+  document.querySelector("#stage .eover")?.classList.toggle("tap", play);
   f.src = play ? EMBED[P.source](P.t, P.s, P.e, t) : "about:blank";
   embedDraw();
 }
@@ -1301,9 +1304,13 @@ window.addEventListener("message", (ev) => {
   // Just reloaded at a spot: its first reports can still say 0 / not playing yet.
   if (e.reload && e.hold > Date.now() && (Math.abs(t - e.t) > 5 || !playing)) return;
   Object.assign(e, { t, dur: dur > 0 ? dur : e.dur, playing, at: Date.now() });
+  const o = document.querySelector("#stage .eover");
+  // Until it plays with sound, taps go through to the film itself (a phone only allows sound after a tap there).
+  if (e.tapFirst && playing && d.muted !== true) { e.tapFirst = false; o?.classList.remove("tap"); e.wake?.(6000); }
   if (!e.live) {
     e.live = true;
-    document.querySelector("#stage .eover")?.classList.add("live");
+    o?.classList.add("live");
+    o?.classList.toggle("tap", e.tapFirst);
     e.wake?.(6000);   // shown for a while first, so it's clear Movio's controls are there
     // Where you left off (Prime and VIP were already loaded there).
     if (!e.reload && e.from) embedSeek(e.from);
