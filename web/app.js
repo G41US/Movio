@@ -1090,6 +1090,14 @@ const OWN = ["Club", "Main", "Mist"];   // the two you see, then Mist as a quiet
 // Everything older starts on Main, which has nearly all of it in HD.
 const firstSrc = (t) => (t.kind === "movie" && +String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1 ? "Club" : "Main");
 const shown = (n) => n !== "Mist";
+// New films also get Prime, Swift and VIP first, played in the site's own player inside Movio's page
+// (a browser won't let Movio's controls reach a film on another site).
+const EMBED = {
+  Prime: (t, s, e) => t.kind === "movie" ? `https://ythd.org/embed/movie/${t.id}?autoPlay=true` : `https://ythd.org/embed/tv/${t.id}/${s}/${e}?autoPlay=true`,
+  Swift: (t, s, e) => t.kind === "movie" ? `https://cinemaos.tech/player/${t.id}` : `https://cinemaos.tech/player/${t.id}/${s}/${e}`,
+  VIP: (t, s, e) => t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`,
+};
+const embedsFor = (t) => (firstSrc(t) === "Club" ? Object.keys(EMBED) : []);
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
@@ -1122,7 +1130,7 @@ async function player(kind, id, s, e) {
   view.innerHTML = loading();
   let t = titles[`${kind}:${id}`];
   if (!t) t = parse(await tmdb(`${kind}/${id}`), kind);
-  P = { t, s: +s, e: +e, order: rankSources(sourceOrder(kind), t), tried: new Set(), tracks: [], offset: 0, segments: [], pre: {} };
+  P = { t, s: +s, e: +e, order: [...embedsFor(t), ...rankSources(sourceOrder(kind), t)], tried: new Set(), tracks: [], offset: 0, segments: [], pre: {} };
   const me = P;
   const pick = localStorage.getItem(`src:${key(t)}`);
   view.innerHTML = `<div class="player">
@@ -1167,7 +1175,7 @@ async function player(kind, id, s, e) {
   const path = kind === "tv" ? `tv/${id}/${s}/${e}` : `movie/${id}`;
   const ready = ahead && ahead.path === path && Date.now() - ahead.at < 20 * 60000 ? ahead : null;
   ahead = null;
-  for (const n of P.order) P.pre[n] = ready?.pre[n] || lookup(`${HELPER}/${n.toLowerCase()}/${path}`);
+  for (const n of P.order) if (!EMBED[n]) P.pre[n] = ready?.pre[n] || lookup(`${HELPER}/${n.toLowerCase()}/${path}`);
   // Subtitles load straight away, alongside the stream (not after it).
   if (ready?.subs) ready.subs.then((items) => { if (me === P) items.length ? loadSubtitles(null, items, true) : loadSubtitles(null); });
   else loadSubtitles(null);
@@ -1183,6 +1191,7 @@ async function player(kind, id, s, e) {
     return;
   }
   if (pick && P.order.includes(pick)) return start(pick, false);
+  if (EMBED[P.order[0]]) return start(P.order[0], true);
   // Prefer the best-ranked source, but don't wait more than 3 s for it if another is already ready.
   start(await firstReady(me), true);
 }
@@ -1190,7 +1199,7 @@ async function player(kind, id, s, e) {
 const lookup = (u) => fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }).then((r) => r.json()).catch(() => null);
 async function firstReady(me) {
   const done = {};
-  me.order.forEach((n) => me.pre[n].then((o) => (done[n] = o || {})));
+  me.order.forEach((n) => me.pre[n]?.then((o) => (done[n] = o || {})));
   const t0 = Date.now();
   while (me === P) {
     const best = me.order.find((n) => !(n in done) || done[n].ok);
@@ -1231,8 +1240,20 @@ async function start(name, auto = true) {
   me.source = name; me.auto = auto; me.tried.add(name); me.video = null;
   if (PARTY && !auto) TG.source(name);   // picking a source by hand in a party moves everyone to it
   footer();
+  if (EMBED[name]) return embed(name);
   if (!canHls()) return next();
   return viaHelper(name.toLowerCase());
+}
+
+/** Prime, Swift, VIP: the site's own player inside Movio's page (its controls; pop-up ads are blocked). */
+function embed(name) {
+  const me = P;
+  me.hls?.destroy(); me.hls = null;
+  me.playing = true;   // no "taking longer" panel over it: if it doesn't play, Sources has the others
+  const st = document.getElementById("stage");
+  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen
+    sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock"></iframe>`;
+  if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); }
 }
 
 /** Club / Peach streams, played through the helper so they play here in Movio's own player (no ads). */
