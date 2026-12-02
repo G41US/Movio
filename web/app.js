@@ -1227,7 +1227,9 @@ async function player(kind, id, s, e) {
 }
 
 // Amber's copies are often H.265, which many laptop browsers can't show: those ask it for H.264 copies only.
-const hevc = () => nativeHls() || ["hvc1.1.6.L120.90", "hev1.1.6.L120.90"].some((c) => (window.MediaSource || window.ManagedMediaSource)?.isTypeSupported?.(`video/mp4; codecs="${c}"`));
+// (Apple's own player shows it; Chrome also plays HLS by itself now, but not H.265, so only Apple's counts.)
+const appleHls = () => nativeHls() && /Apple/.test(navigator.vendor || "");
+const hevc = () => appleHls() || ["hvc1.1.6.L120.90", "hev1.1.6.L120.90"].some((c) => (window.MediaSource || window.ManagedMediaSource)?.isTypeSupported?.(`video/mp4; codecs="${c}"`));
 const helperUrl = (n, path) => `${HELPER}/${n.toLowerCase()}/${path}${n === "Amber" && !hevc() ? "?h264=1" : ""}`;
 const lookup = (u) => fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }).then((r) => r.json()).catch(() => null);
 async function firstReady(me) {
@@ -1468,7 +1470,7 @@ function play(url) {
   // "#mp4": a plain video file, which the browser plays by itself.
   // Amber's copies are often H.265, which Safari's own player handles but hls.js on an iPhone doesn't (it restarts
   // the picture every second), so Safari plays those itself.
-  if (url.endsWith("#mp4") || (nativeHls() && (me.source === "Amber" || !(window.MediaSource || window.ManagedMediaSource)))) v.src = url;
+  if (url.endsWith("#mp4") || ((me.source === "Amber" && appleHls()) || (nativeHls() && !(window.MediaSource || window.ManagedMediaSource)))) v.src = url;
   else loadHls().then((Hls) => {
     if (me !== P || me.video !== v) return;
     const h = new Hls({ maxBufferLength: 60 });
