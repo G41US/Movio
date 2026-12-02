@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +69,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
 /** TV: one card width for posters, platform cards and live channels, so every row lines up. */
-val TvCard = 188.dp
+val TvCard = 208.dp
 
 // ---------- Brand ----------
 
@@ -324,7 +325,7 @@ fun RankedCard(rank: Int, t: Title, onClick: () -> Unit) {
     val wide = LocalWide.current
     var focused by remember { mutableStateOf(false) }
     Row(Modifier.onFocusChanged { focused = it.hasFocus }.clickable(interactionSource = null, indication = null, onClick = onClick), verticalAlignment = Alignment.Bottom) {
-        val size = if (LocalTv.current) 184.sp else if (wide) 176.sp else 120.sp
+        val size = if (LocalTv.current) 204.sp else if (wide) 176.sp else 120.sp
         val chrome = Brush.verticalGradient(0f to Color.White, .55f to Color(0xFFFFE6DC), 1f to Color(0xFFC2876E))
         Box(Modifier.offset(x = 14.dp, y = 16.dp)) {
             // A stroke of the same chrome under the fill makes the digits heavier than the font allows.
@@ -332,7 +333,7 @@ fun RankedCard(rank: Int, t: Title, onClick: () -> Unit) {
                 style = jakarta(chrome).copy(drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = if (wide) 14f else 9f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
             Text(rank.toString(), fontSize = size, lineHeight = size, fontWeight = FontWeight.Black, letterSpacing = (-8).sp, style = jakarta(chrome))
         }
-        Poster(t, Modifier.width(if (LocalTv.current) 164.dp else if (wide) 168.dp else 112.dp).lift(focused, RoundedCornerShape(12.dp)))
+        Poster(t, Modifier.width(if (LocalTv.current) 182.dp else if (wide) 168.dp else 112.dp).lift(focused, RoundedCornerShape(12.dp)))
     }
 }
 
@@ -367,14 +368,17 @@ fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onR
     // TV: clean artwork with a slim progress bar; the name and time left sit underneath.
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.width(264.dp)) {
+    // Remote: ▶ from the card reaches a round ✕ beside it (only then; passing along the row skips it).
+    var inCard by remember { mutableStateOf(false) }
+    var onX by remember { mutableStateOf(false) }
+    Row(Modifier.onFocusChanged { inCard = it.hasFocus }) {
+    Column(Modifier.width(296.dp)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { focused = it.hasFocus }
-                // Remote: hold OK to take it off Continue watching.
+                // Holding OK shouldn't fire the card over and over.
                 .onPreviewKeyEvent { e ->
                     val ok = e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER
-                    if (onRemove != null && ok && e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN && e.nativeKeyEvent.repeatCount == 8) { asking = true; true }
-                    else ok && e.nativeKeyEvent.repeatCount > 0
+                    ok && e.nativeKeyEvent.repeatCount > 0
                 }
                 .tappableCard(shape, onClick).clip(shape).background(Panel),
         ) {
@@ -395,7 +399,21 @@ fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onR
         val left = leftMs?.let { ms -> val m = (ms / 60_000).toInt().coerceAtLeast(1); if (m >= 60) "${m / 60}h ${m % 60}m left" else "${m}m left" }
         val sub = listOfNotNull(if (p.title.kind == Kind.TV) "S${p.season} · E${p.episode}" else null, left).joinToString("  ·  ")
         if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Muted, style = jakarta(), maxLines = 1)
-        if (focused && onRemove != null) Text(t("Hold OK to remove"), fontSize = 11.sp, color = Muted.copy(alpha = .8f), style = jakarta(), maxLines = 1)
+        if (focused && onRemove != null) Text(t("Press ▶ to remove"), fontSize = 12.sp, color = Muted.copy(alpha = .8f), style = jakarta(), maxLines = 1)
+    }
+    if (onRemove != null) {
+        val shown = focused || onX
+        Box(Modifier.padding(start = 10.dp, top = 52.dp).size(52.dp)
+            .focusProperties { canFocus = inCard }
+            .onFocusChanged { onX = it.isFocused }
+            .graphicsLayer { alpha = if (shown) 1f else 0f }
+            .clip(CircleShape).background(if (onX) Color.White else Color.White.copy(alpha = .14f))
+            .clickable(interactionSource = null, indication = null) { asking = true }
+            .semantics { contentDescription = "Remove" },
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_close), null, tint = if (onX) Ink else Color.White, modifier = Modifier.size(22.dp))
+        }
+    }
     }
 }
 

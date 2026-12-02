@@ -200,7 +200,7 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
 
     // TV: a compact, airy layout (smaller than the phone's scale), like the web app on a big screen.
     val base = androidx.compose.ui.platform.LocalDensity.current
-    val density = if (isTv) androidx.compose.ui.unit.Density(base.density * .8f, base.fontScale) else base
+    val density = if (isTv) androidx.compose.ui.unit.Density(base.density * .8f, base.fontScale * 1.15f) else base  // compact layout, but text big enough to read from the sofa
     val dir = if (I18n.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
     CompositionLocalProvider(LocalWide provides wide, LocalTv provides isTv, androidx.compose.ui.platform.LocalDensity provides density,
         androidx.compose.ui.platform.LocalLayoutDirection provides dir) {

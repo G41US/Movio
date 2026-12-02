@@ -89,6 +89,15 @@ jobs:
             adb shell input keyevent DPAD_CENTER
             sleep 3
             adb exec-out screencap -p > shots/8_real_picked.png
+            adb shell input keyevent BACK; sleep 2; adb shell input keyevent BACK; sleep 2
+            adb shell am start -n com.g41us.movio/.MainActivity; sleep 8
+            adb exec-out screencap -p > shots/9_home_after.png
+            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 2
+            adb exec-out screencap -p > shots/10_down.png
+            adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 2
+            adb exec-out screencap -p > shots/11_right.png
+            adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 2
+            adb exec-out screencap -p > shots/12_ok.png
             adb logcat -d | grep -iE "movio|AndroidRuntime" | tail -150 > shots/log.txt || true
       - uses: actions/upload-artifact@v4
         with:
