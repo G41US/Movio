@@ -1301,7 +1301,7 @@ function embed(name) {
 }
 
 /** Players that still play boxed in (no pop-up ad tabs, no leaving Movio); Prime and VIP refuse to (sandbox test, iPhone). */
-const BOXED = new Set(["Swift"]);
+const BOXED = new Set();   // none: Swift refused it too (it played boxed in the test, but not when watching)
 /** Players that obey Movio's page (play, pause, seek); the rest are reloaded at the spot instead. */
 const EMBED_CMD = new Set(["Swift"]);
 /** Prime/VIP: start (or carry on) at a spot by reloading the player there; pausing leaves the picture behind. */
@@ -1468,18 +1468,24 @@ function play(url) {
     if (me !== P || me.video !== v) return;
     const h = new Hls({ maxBufferLength: 60 });
     me.hls = h;
-    h.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { if (d.type === "mediaError") h.recoverMediaError(); else fail(); } });
+    h.on(Hls.Events.ERROR, (_, d) => {
+      if (d.fatal && me.source === "Amber") report("hls " + d.type + " " + d.details + " " + (d.response?.code ?? "") + " " + String(d.url || d.frag?.url || "").slice(0, 200));
+      if (d.fatal) { if (d.type === "mediaError") h.recoverMediaError(); else fail(); }
+    });
     h.loadSource(url);
     h.attachMedia(v);
     if (PARTY) TG.low(me);
   }).catch(() => fail());
+  // Amber is new: why it fails on a viewer's device is noted, to fix it (its links can't be tested from a server).
+  const report = (why) => fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: me.source, title: me.t.name, stage: "amber", err: navigator.userAgent.slice(13, 70) + " | " + why }) }).catch(() => {});
   let ok = false, lastSave = 0;
   const fail = () => { if (me === P && !ok) { me.video = null; srcResult(me.source, false); next(); } };
   // A stream that hasn't started within 15 s is skipped.
-  const timer = setTimeout(fail, 15000);
+  const timer = setTimeout(() => { if (me.source === "Amber" && !ok) report("no start in 15 s"); fail(); }, 15000);
   v.addEventListener("playing", () => { if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); } me.playing = true; }, { once: true });
   let recovered = false;
   v.addEventListener("error", () => {
+    if (me.source === "Amber" && !ok) report("video error " + (v.error?.code ?? "") + " " + (v.error?.message || ""));
     clearTimeout(timer);
     // A hiccup mid-film: let hls.js try to recover once before moving to another source.
     if (ok && me.hls && !recovered) { recovered = true; me.hls.recoverMediaError(); return; }
