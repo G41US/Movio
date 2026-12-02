@@ -1113,7 +1113,7 @@ const OWN = ["Club", "Main", "Mist"];   // the two you see, then Mist as a quiet
 // New films (this year or last) start on Club: Main often has a cinema camera copy of those, Club waits for an HD one.
 // Everything older starts on Main, which has nearly all of it in HD.
 const firstSrc = (t) => (t.kind === "movie" && +String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1 ? "Club" : "Main");
-const shown = (n) => n !== "Mist";
+const shown = (n) => n !== "Mist" && n !== "Swift";   // quiet backups, tried last
 // New films also get Prime, Swift and VIP first, played in the site's own player inside Movio's page
 // (a browser won't let Movio's controls reach a film on another site).
 // Prime and VIP's player takes no orders, but starts where it's told and can hide its own controls
@@ -1125,9 +1125,11 @@ const EMBED = {
   Swift: (t, s, e) => t.kind === "movie" ? `https://cinemaos.tech/player/${t.id}` : `https://cinemaos.tech/player/${t.id}/${s}/${e}`,
   VIP: (t, s, e, x) => (t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
 };
-// New films start on Amber (a finder that hands over a plain stream, so Movio's own player runs it), then Swift.
+// New films start on Amber (a finder that hands over a plain stream, so Movio's own player runs it).
 // (Prime and VIP stay in the apps only: on the web they'd open an ad tab the browser won't let Movio stop.)
-const embedsFor = (t) => (firstSrc(t) === "Club" ? ["Amber", "Swift"] : []);
+const embedsFor = (t) => (firstSrc(t) === "Club" ? ["Amber"] : []);
+// Swift (the site's own player under Movio's controls) stays as an unseen last resort for new films.
+const lastFor = (t) => (firstSrc(t) === "Club" ? ["Swift"] : []);
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
@@ -1160,7 +1162,7 @@ async function player(kind, id, s, e) {
   view.innerHTML = loading();
   let t = titles[`${kind}:${id}`];
   if (!t) t = parse(await tmdb(`${kind}/${id}`), kind);
-  P = { t, s: +s, e: +e, order: [...embedsFor(t), ...rankSources(sourceOrder(kind), t)], tried: new Set(), tracks: [], offset: 0, segments: [], pre: {} };
+  P = { t, s: +s, e: +e, order: [...embedsFor(t), ...rankSources(sourceOrder(kind), t), ...lastFor(t)], tried: new Set(), tracks: [], offset: 0, segments: [], pre: {} };
   const me = P;
   const pick = localStorage.getItem(`src:${key(t)}`);
   view.innerHTML = `<div class="player">
