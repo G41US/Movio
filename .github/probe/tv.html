@@ -1,0 +1,90 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@font-face { font-family: J; src: url(jakarta_regular.ttf); font-weight: 400; }
+@font-face { font-family: J; src: url(jakarta_semibold.ttf); font-weight: 600; }
+@font-face { font-family: J; src: url(jakarta_bold.ttf); font-weight: 700; }
+@font-face { font-family: J; src: url(jakarta_extrabold.ttf); font-weight: 800; }
+:root { --acc: #FF4D2E; --tint: 14, 60, 66; }
+* { box-sizing: border-box; } body { margin: 0; font-family: J, sans-serif; color: #fff; background: #07080D; }
+/* Ambient: the page takes its colour from the film at the top */
+.amb { position: fixed; inset: 0; z-index: -1; background: radial-gradient(120% 70% at 70% 0%, rgba(var(--tint), .9), transparent 70%), #07080D; }
+.hero { position: relative; height: 100vh; max-height: 820px; overflow: hidden; }
+.hero .bg { position: absolute; inset: 0; background-size: cover; background-position: center top; }
+.hero .bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7,8,13,.85) 0%, rgba(7,8,13,.35) 45%, transparent 70%), linear-gradient(transparent 55%, #07080D 98%); }
+.hero .in { position: absolute; left: 64px; bottom: 150px; width: min(560px, 46vw); }
+.logo { max-width: 460px; max-height: 170px; filter: drop-shadow(0 4px 24px rgba(0,0,0,.5)); }
+.meta { display: flex; gap: 14px; align-items: center; margin: 22px 0 14px; font-weight: 600; font-size: 15px; }
+.meta span { display: inline-flex; gap: 6px; align-items: center; } .meta i { opacity: .5; font-style: normal; }
+.ov { font-size: 16px; line-height: 1.6; color: #E8E9F0; margin: 0 0 26px; font-weight: 600; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
+.btns { display: flex; gap: 12px; }
+.play { height: 52px; padding: 0 30px; border-radius: 999px; background: #F2F2F2; color: #000; font-weight: 800; font-size: 17px; display: inline-flex; gap: 10px; align-items: center; }
+.grp { height: 52px; border-radius: 999px; display: inline-flex; align-items: center; background: rgba(255,255,255,.14); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,.18); }
+.grp b { width: 64px; display: grid; place-items: center; font-size: 22px; } .grp b + b { border-left: 1px solid rgba(255,255,255,.25); }
+.dots { position: absolute; right: 64px; bottom: 170px; display: flex; gap: 7px; align-items: center; }
+.dots i { width: 7px; height: 7px; border-radius: 9px; background: rgba(255,255,255,.55); } .dots i.on { width: 30px; background: #fff; }
+/* Top bar: Movio left, one floating glass pill on the right */
+.top { position: fixed; left: 0; right: 0; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: 24px 48px; }
+.brand { font-weight: 800; font-size: 26px; letter-spacing: -.5px; } .brand em { color: var(--acc); font-style: normal; }
+.pill { display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 999px; background: rgba(20,20,28,.45); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,.12); }
+.pill a { padding: 9px 18px; border-radius: 999px; font-weight: 600; font-size: 14px; color: #C9CAD6; } .pill a.on { background: #fff; color: #000; }
+.pill .sep { width: 1px; height: 20px; background: rgba(255,255,255,.2); margin: 0 6px; } .pill .ic { padding: 9px 11px; }
+.rows { position: relative; margin-top: -110px; padding: 0 64px 120px; }
+h2 { font-size: 21px; font-weight: 700; margin: 34px 0 16px; display: flex; gap: 8px; align-items: center; } h2 small { opacity: .6; font-size: 20px; }
+.row { display: flex; gap: 16px; overflow: hidden; }
+.card { flex: 0 0 200px; } .card img { width: 200px; height: 300px; object-fit: cover; border-radius: 14px; display: block; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.card b { display: block; margin-top: 10px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card small { color: #A4A6B8; font-size: 12.5px; font-weight: 600; }
+.cw .card { flex-basis: 320px; } .cw img { width: 320px; height: 180px; } .bar { height: 4px; border-radius: 4px; background: rgba(255,255,255,.2); margin-top: -12px; position: relative; margin-left: 10px; margin-right: 10px; } .bar i { display: block; height: 100%; width: 40%; background: var(--acc); border-radius: 4px; }
+.tabbar { display: none; }
+@media (max-width: 700px) {
+  .top { padding: 18px 20px; } .pill { display: none; }
+  .hero { height: 92vh; } .hero .bg::after { background: linear-gradient(transparent 35%, rgba(7,8,13,.6) 65%, #07080D 97%); }
+  .hero .in { left: 20px; right: 20px; width: auto; bottom: 60px; text-align: center; }
+  .logo { max-width: 86%; max-height: 120px; margin: 0 auto; } .meta { justify-content: center; } .ov { font-size: 15px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .btns { justify-content: center; } .dots { display: none; }
+  .rows { padding: 0 20px 140px; margin-top: 0; } .card { flex-basis: 140px; } .card img { width: 140px; height: 210px; }
+  .cw .card { flex-basis: 250px; } .cw img { width: 250px; height: 140px; }
+  .tabbar { display: flex; position: fixed; left: 14px; right: 14px; bottom: 18px; z-index: 6; justify-content: space-around; padding: 8px; border-radius: 999px;
+    background: rgba(20,20,28,.5); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,.14); }
+  .tabbar a { width: 48px; height: 48px; border-radius: 999px; display: grid; place-items: center; color: #C9CAD6; } .tabbar a.on { background: rgba(255,255,255,.16); color: #fff; }
+  .tabbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+}
+.foc { transform: scale(1.06); box-shadow: 0 0 0 4px rgba(255,255,255,.95), 0 12px 40px rgba(255,255,255,.25); }
+body { zoom: 1.333; } .tabbar { display: none !important; }
+.card.f img { outline: 4px solid #fff; outline-offset: 3px; transform: scale(1.07); box-shadow: 0 16px 44px rgba(0,0,0,.6), 0 0 30px rgba(255,255,255,.18); }
+.card.f b { color: #fff; } .card img { transition: transform .2s; }
+.hint { position: fixed; right: 48px; bottom: 26px; color: #9a9cad; font-size: 13px; font-weight: 600; }
+</style></head><body>
+<div class="amb"></div>
+<div class="top"><div class="brand">Movio<em>.</em></div>
+  <div class="pill"><a class="on">⌂ Home</a><a>Movies</a><a>TV Shows</a><a>Live TV</a><a>Together</a><a>My List</a><span class="sep"></span><a class="ic">Search</a><a class="ic">Settings</a></div></div>
+<div class="hero"><div class="bg" id="bg"></div>
+  <div class="in"><img class="logo" id="logo"><div class="meta" id="meta"></div><p class="ov" id="ov"></p>
+  <div class="btns"><span class="play foc">▶ Play</span><span class="grp"><b>+</b><b>ⓘ</b></span></div></div>
+  <div class="dots"><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div></div>
+<div class="rows" id="rows"></div><div class="hint">◀ ▶ move · OK play · BACK menu</div>
+<nav class="tabbar">
+  <a class="on"><svg viewBox="0 0 24 24"><path d="M4.5 10.6 12 4.2l7.5 6.4V19a1.5 1.5 0 0 1-1.5 1.5h-3v-5h-6v5H6A1.5 1.5 0 0 1 4.5 19z"/></svg></a>
+  <a><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18M8 5v4m5-4v4"/></svg></a>
+  <a><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12.5" rx="3"/><path d="M8.5 20.5h7"/></svg></a>
+  <a><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M16 5.5a3 3 0 0 1 0 6M18 14.5c2 .6 3 2.4 3.3 4.5"/></svg></a>
+  <a><svg viewBox="0 0 24 24"><path d="M7.4 3.6h9.2a1.9 1.9 0 0 1 1.9 1.9v14.2c0 .8-.9 1.2-1.5.7L12 16.8l-5 3.6c-.6.5-1.5.1-1.5-.7V5.5a1.9 1.9 0 0 1 1.9-1.9z"/></svg></a>
+  <a><svg viewBox="0 0 24 24"><circle cx="10.6" cy="10.6" r="6.1"/><path d="m15.4 15.4 4.6 4.6"/></svg></a>
+</nav>
+<script>
+const H = "https://movio-helper.g41us-jarvis.workers.dev/tmdb/", I = "https://image.tmdb.org/t/p/";
+const j = (p) => fetch(H + p + (p.includes("?") ? "&" : "?") + "language=en").then((r) => r.json());
+(async () => {
+  const [m, tv, d, im] = await Promise.all([j("trending/movie/week"), j("trending/tv/week"), j("movie/1255833"), j("movie/1255833/images?include_image_language=en,null")]);
+  document.getElementById("bg").style.backgroundImage = `url(${I}original${d.backdrop_path})`;
+  const logo = (im.logos || [])[0]; if (logo) document.getElementById("logo").src = I + "w500" + logo.file_path;
+  document.getElementById("meta").innerHTML = `<span>★ ${(d.vote_average || 0).toFixed(1)}</span><i>•</i><span>${(d.release_date || "").slice(0, 4)}</span><i>•</i><span>${(d.genres || [])[0]?.name || ""}</span>`;
+  document.getElementById("ov").textContent = d.overview;
+  const card = (x) => `<div class="card"><img src="${I}w342${x.poster_path}"><b>${x.title || x.name}</b><small>★ ${(x.vote_average || 0).toFixed(1)} · ${(x.release_date || x.first_air_date || "").slice(0, 4)}</small></div>`;
+  const cw = (x) => `<div class="card"><img src="${I}w780${x.backdrop_path}"><div class="bar"><i></i></div><b>${x.title || x.name}</b><small>34 min left</small></div>`;
+  document.getElementById("rows").innerHTML = `<h2>Continue watching</h2><div class="row cw">${m.results.slice(3, 8).map(cw).join("")}</div>
+    <h2>Trending movies <small>›</small></h2><div class="row">${m.results.slice(0, 12).map((x, i) => card(x).replace('class="card"', i === 1 ? 'class="card f"' : 'class="card"')).join("")}</div>
+    <h2>Trending series <small>›</small></h2><div class="row">${tv.results.slice(0, 12).map(card).join("")}</div>`;
+  document.body.dataset.ready = 1;
+})();
+</script></body></html>
