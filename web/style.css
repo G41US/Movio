@@ -240,7 +240,7 @@ img[src=""] { opacity: 0; }
   .btn:hover { filter: brightness(1.12); }
   .rows { gap: 38px; margin-top: 26px; }
   .row { position: relative; }
-  .row .scroll, .cast { padding: 6px 48px; scroll-padding-inline: 48px; gap: 14px; scroll-behavior: smooth; }
+  .row .scroll, .cast { padding: 16px 48px; margin: -10px 0; scroll-padding-inline: 48px; gap: 14px; scroll-behavior: smooth; }   /* room for a hovered card to grow without its ring being cut */
   .poster { width: 180px; height: 270px; }
   .ranked b { font-size: 190px; letter-spacing: -10px; }
   .ranked .poster { width: 170px; height: 255px; }
@@ -248,7 +248,7 @@ img[src=""] { opacity: 0; }
   .cont .n { font-size: 17px; }
   .card { cursor: pointer; transition: transform .2s; }
   .card:hover { transform: scale(1.05); }
-  .card:hover .poster, .card.cont:hover { box-shadow: 0 10px 30px rgba(0,0,0,.6), 0 0 0 2px rgba(255,255,255,.85); }
+  .card:hover .poster, .card.cont:hover { box-shadow: 0 10px 30px rgba(0,0,0,.6), 0 0 0 2px #fff; }
   .arrow { display: grid; place-items: center; position: absolute; top: 40px; bottom: 6px; width: 44px; z-index: 3; background: linear-gradient(90deg, rgba(7,8,13,.9), transparent); opacity: 0; transition: opacity .2s; }
   .arrow.r { right: 0; background: linear-gradient(-90deg, rgba(7,8,13,.9), transparent); }
   .arrow.l { left: 0; }
