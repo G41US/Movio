@@ -1237,7 +1237,7 @@ async function start(name, auto = true) {
   const me = P;
   if (!me) return;
   savePlayer();
-  me.source = name; me.auto = auto; me.tried.add(name); me.video = null;
+  me.source = name; me.auto = auto; me.tried.add(name); me.video = null; me.emb = null;
   if (PARTY && !auto) TG.source(name);   // picking a source by hand in a party moves everyone to it
   footer();
   if (EMBED[name]) return embed(name);
@@ -1251,63 +1251,102 @@ function embed(name) {
   me.hls?.destroy(); me.hls = null;
   me.playing = true;   // no "taking longer" panel over it: if it doesn't play, Sources has the others
   const st = document.getElementById("stage");
-  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+  // Swift takes orders from Movio's page, so Movio's own controls go over it (taps never reach the site's ads);
+  // Prime and VIP only say where they are, which is enough for Movio's subtitles.
+  const ctl = EMBED_CTL.has(name);
+  me.emb = { t: 0, dur: 0, playing: false, at: Date.now(), ctl, live: false };
+  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    ${ctl ? `<div class="eover"><button class="ebig" aria-label="Play or pause"></button>
+      <div class="ebar"><button class="eb" data-d="-10">−10</button><span class="et">0:00</span>
+      <input class="eseek" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="ed">0:00</span><button class="eb" data-d="10">+10</button></div></div>` : ""}
+    <div class="subs"></div>`;
   if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); }
-  listenEmbed(me, name);
+  if (ctl) embedControls(me);
+  clearInterval(embedTimer);
+  embedTimer = setInterval(() => { if (P !== me || !me.emb) return clearInterval(embedTimer); embedDraw(); }, 250);
 }
 
-/** What the site's player tells Movio's page (if anything): noted, so Movio's controls can learn to drive it. */
-let embedHeard = null;
-function listenEmbed(me, name) {
-  embedState = null;
-  if (embedHeard) window.removeEventListener("message", embedHeard);
-  const seen = new Set();
-  embedHeard = (e) => {
-    if (!P || P !== me || /g41us\.github\.io/.test(e.origin)) return;
-    let d; try { d = typeof e.data === "string" ? e.data : JSON.stringify(e.data); } catch { return; }
-    const shape = e.origin + " " + String(d).replace(/[0-9.]+/g, "#").slice(0, 120);
-    if (seen.has(shape) || seen.size > 25) return;
-    seen.add(shape);
-    fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: name, title: me.t.name, stage: "player says", err: e.origin + " | " + String(d).slice(0, 600) }) }).catch(() => {});
-  };
-  window.addEventListener("message", embedHeard);
-  probeEmbed(me, name);
-}
+const EMBED_CTL = new Set(["Swift"]);
+let embedTimer = 0;
+const embedFrame = () => document.querySelector("#stage iframe.embed")?.contentWindow;
+const embedNow = () => { const e = P?.emb; return e ? e.t + (e.playing ? (Date.now() - e.at) / 1000 : 0) : 0; };
+const embedSend = (command, extra = {}) => embedFrame()?.postMessage({ type: "PLAYER_COMMAND", command, ...extra }, "*");
 
-/** The player's playing/paused state, from whatever it announces. */
-let embedState = null;
-window.addEventListener("message", (e) => {
-  const d = e.data && typeof e.data === "object" ? e.data.data : null;
+// What the embedded player announces: Swift every moment (currentTime, paused), Prime and VIP now and then
+// (player_progress, player_status).
+window.addEventListener("message", (ev) => {
+  const e = P?.emb;
+  if (!e || ev.source !== embedFrame()) return;
+  const d = ev.data && typeof ev.data === "object" ? ev.data.data : null;
   if (!d) return;
-  if (typeof d.paused === "boolean") embedState = d.paused ? "paused" : "playing";
-  else if (typeof d.player_status === "string") embedState = d.player_status;
+  let t, dur, playing;
+  if (typeof d.currentTime === "number") { t = d.currentTime; dur = d.duration; playing = !d.paused; }
+  else if (typeof d.player_progress === "number") { t = d.player_progress; dur = d.player_duration; playing = d.player_status === "playing"; }
+  else return;
+  Object.assign(e, { t, dur: dur > 0 ? dur : e.dur, playing, at: Date.now() });
+  if (!e.live) {
+    e.live = true;
+    document.querySelector("#stage .eover")?.classList.add("live");
+    // Where you left off (Swift only: the others can't be told to skip).
+    const saved = positions[posKey(P.t, P.s, P.e)];
+    if (e.ctl && saved && saved[0] > 30 && (!e.dur || saved[0] < e.dur - 60)) embedSeek(saved[0]);
+  }
+  embedDraw();
 });
 
-/**
- * Find out which command (if any) this player obeys: once it's playing, try each common way of saying "pause",
- * see whether it reports pausing, then say "play" the same way. The answer is noted so Movio's controls can use it.
- */
-async function probeEmbed(me, name) {
-  const pause = (v) => [
-    { type: "PLAYER_COMMAND", action: v }, { type: "PLAYER_COMMAND", command: v }, { type: "PLAYER_CONTROL", action: v },
-    { type: "COMMAND", command: v }, { type: v }, { type: v.toUpperCase() }, { method: v }, { action: v }, { command: v },
-    { cmd: v }, { event: "command", func: v + "Video", args: [] }, JSON.stringify({ context: "player.js", method: v }), v,
-  ];
-  for (let i = 0; i < 60 && P === me && embedState !== "playing"; i++) await sleep(1000);
-  if (P !== me || embedState !== "playing") return;
-  await sleep(4000);
-  const frame = () => document.querySelector("iframe.embed")?.contentWindow;
-  const tries = pause("pause");
-  let found = -1;
-  for (let i = 0; i < tries.length && P === me; i++) {
-    frame()?.postMessage(tries[i], "*");
-    await sleep(1500);
-    if (embedState && embedState !== "playing") { found = i; break; }
+/** Skipping: Swift's exact word for it isn't published, so each way is tried once and the one that works is kept. */
+const SEEKS = [(t) => ({ time: t }), (t) => ({ value: t }), (t) => ({ currentTime: t }), (t) => ({ seconds: t }), (t) => ({ position: t })];
+async function embedSeek(t) {
+  const e = P?.emb; if (!e) return;
+  t = Math.max(0, e.dur ? Math.min(t, e.dur - 2) : t);
+  const known = +localStorage.getItem("embedSeek");
+  const order = known >= 0 && SEEKS[known] ? [known, ...SEEKS.keys()].filter((v, i, a) => a.indexOf(v) === i) : [...SEEKS.keys()];
+  for (const i of order) {
+    embedSend("seek", SEEKS[i](t));
+    for (let k = 0; k < 8; k++) { await sleep(200); if (Math.abs(embedNow() - t) < 4) { localStorage.setItem("embedSeek", i); return; } }
   }
-  if (P !== me) return;
-  if (found >= 0) { frame()?.postMessage(pause("play")[found], "*"); }
-  fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: name, title: me.t.name, stage: "obeys",
-    err: found >= 0 ? JSON.stringify(tries[found]) : "nothing (state " + embedState + ")" }) }).catch(() => {});
+}
+
+function embedControls(me) {
+  const o = document.querySelector("#stage .eover"); if (!o) return;
+  let idle = 0;
+  const wake = () => { o.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => me.emb?.playing && o.classList.add("idle"), 3000); };
+  o.onclick = (ev) => { if (ev.target === o) { o.classList.contains("idle") ? wake() : o.classList.add("idle"); } };
+  o.querySelector(".ebig").onclick = () => { const e = me.emb; embedSend(e.playing ? "pause" : "play"); e.t = embedNow(); e.playing = !e.playing; e.at = Date.now(); embedDraw(); wake(); };
+  o.querySelectorAll(".eb").forEach((b) => (b.onclick = () => { embedSeek(embedNow() + +b.dataset.d); wake(); }));
+  const bar = o.querySelector(".eseek");
+  bar.oninput = () => { me.emb.dragging = true; o.querySelector(".et").textContent = clock((bar.value / 1000) * me.emb.dur); wake(); };
+  bar.onchange = () => { me.emb.dragging = false; embedSeek((bar.value / 1000) * me.emb.dur); };
+  wake();
+}
+
+/** Movio's controls and subtitles follow the embedded player. */
+function embedDraw() {
+  const e = P?.emb; if (!e) return;
+  const now = embedNow();
+  const o = document.querySelector("#stage .eover");
+  if (o) {
+    o.querySelector(".ebig").innerHTML = `<svg viewBox="0 0 24 24">${e.playing ? OSD_ICON.pause : OSD_ICON.play}</svg>`;
+    if (!e.dragging) { o.querySelector(".et").textContent = clock(now); if (e.dur) o.querySelector(".eseek").value = Math.round((now / e.dur) * 1000); }
+    o.querySelector(".ed").textContent = clock(e.dur);
+  }
+  if (Date.now() - (e.saved || 0) > 5000 && e.dur > 0) { e.saved = Date.now(); savePos(P.t, P.s, P.e, now, e.dur); }
+  renderSub();
+}
+
+/** The chosen subtitle's lines, timed by Movio (no video element of Movio's own to time them here). */
+function embedCues(x) {
+  if (!x?.text) return [];
+  if (x.cuesFor === P.offset && x.cues) return x.cues;
+  const sec = (h) => { const m = h.split(":").map(parseFloat); return m.reduce((a, v) => a * 60 + v, 0); };
+  x.cues = toVtt(x.text, P.offset).split(/\n\n+/).map((b) => {
+    const l = b.split("\n"); const k = l.findIndex((y) => y.includes("-->"));
+    if (k < 0) return null;
+    const [a, z] = l[k].split("-->").map((y) => sec(y.trim().split(" ")[0]));
+    return { a, z, text: l.slice(k + 1).join("\n") };
+  }).filter(Boolean);
+  x.cuesFor = P.offset;
+  return x.cues;
 }
 
 /** Club / Peach streams, played through the helper so they play here in Movio's own player (no ads). */
@@ -1565,6 +1604,14 @@ function build(x) {
 function renderSub() {
   const box = document.querySelector("#stage .subs");
   if (!box || !P) return;
+  if (P.emb) {
+    if (!P.sub && !P.userPicked && I.sub !== "off") { const x = P.tracks.find((y) => y.lang === I.sub && y.text); if (x) { P.sub = x; footer(); } }
+    const t = embedNow();
+    const on = embedCues(P.sub).filter((c) => t >= c.a && t < c.z).map((c) => esc(c.text.replace(/<[^>]+>/g, "")).replace(/\n/g, "<br>"));
+    const html = on.length ? `<span>${on.join("<br>")}</span>` : "";
+    if (box.innerHTML !== html) box.innerHTML = html;
+    return;
+  }
   const cues = P.sub?.node?.track?.activeCues;
   const lines = cues ? [...cues].map((c) => esc(c.text.replace(/<[^>]+>/g, "")).replace(/\n/g, "<br>")) : [];
   box.innerHTML = lines.length ? `<span>${lines.join("<br>")}</span>` : "";
