@@ -54,11 +54,17 @@ body { zoom: 1.333; } .tabbar { display: none !important; }
 .card.f img { outline: 4px solid #fff; outline-offset: 3px; transform: scale(1.07); box-shadow: 0 16px 44px rgba(0,0,0,.6), 0 0 30px rgba(255,255,255,.18); }
 .card.f b { color: #fff; } .card img { transition: transform .2s; }
 .hint { position: fixed; right: 48px; bottom: 26px; color: #9a9cad; font-size: 13px; font-weight: 600; }
+.rail { position: fixed; left: 22px; top: 50%; transform: translateY(-50%); z-index: 7; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; border-radius: 999px;
+  background: rgba(22,23,32,.5); backdrop-filter: blur(26px) saturate(170%); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 12px 40px rgba(0,0,0,.4); }
+.rail a { width: 46px; height: 46px; border-radius: 999px; display: grid; place-items: center; color: #A9AAB8; }
+.rail a.on { background: #fff; color: #07080D; }
+.rail svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hero .in { left: 130px !important; } .rows { padding-left: 130px !important; } .brand { margin-left: 64px; }
 </style></head><body>
 <div class="amb"></div>
 <div class="top"><div class="brand">Movio<em>.</em></div>
-  <div class="pill"><a class="on">⌂ Home</a><a>Movies</a><a>TV Shows</a><a>Live TV</a><a>Together</a><a>My List</a><span class="sep"></span><a class="ic">Search</a><a class="ic">Settings</a></div></div>
-<div class="hero"><div class="bg" id="bg"></div>
+  <div class="pill" style="display:none"><a class="on">⌂ Home</a><a>Movies</a><a>TV Shows</a><a>Live TV</a><a>Together</a><a>My List</a><span class="sep"></span><a class="ic">Search</a><a class="ic">Settings</a></div></div>
+<nav class="rail"><a class="on"><svg viewBox="0 0 24 24"><path d="M4.5 10.6 12 4.2l7.5 6.4V19a1.5 1.5 0 0 1-1.5 1.5h-3v-5h-6v5H6A1.5 1.5 0 0 1 4.5 19z"/></svg></a><a class=""><svg viewBox="0 0 24 24"><circle cx="10.6" cy="10.6" r="6.1"/><path d="m15.4 15.4 4.6 4.6"/></svg></a><a class=""><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18M8 5v4m5-4v4"/></svg></a><a class=""><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12.5" rx="3"/><path d="M8.5 20.5h7"/></svg></a><a class=""><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M16 5.5a3 3 0 0 1 0 6M18 14.5c2 .6 3 2.4 3.3 4.5"/></svg></a><a class=""><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="m8.5 3 3.5 4 3.5-4"/></svg></a><a class=""><svg viewBox="0 0 24 24"><path d="M7.4 3.6h9.2a1.9 1.9 0 0 1 1.9 1.9v14.2c0 .8-.9 1.2-1.5.7L12 16.8l-5 3.6c-.6.5-1.5.1-1.5-.7V5.5a1.9 1.9 0 0 1 1.9-1.9z"/></svg></a><a class=""><svg viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/></svg></a><a class=""><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4m0 13.6v2.4M2.8 12h2.4m13.6 0h2.4M5.5 5.5l1.7 1.7m9.6 9.6 1.7 1.7m0-13-1.7 1.7m-9.6 9.6-1.7 1.7"/></svg></a></nav><div class="hero"><div class="bg" id="bg"></div>
   <div class="in"><img class="logo" id="logo"><div class="meta" id="meta"></div><p class="ov" id="ov"></p>
   <div class="btns"><span class="play foc">▶ Play</span><span class="grp"><b>+</b><b>ⓘ</b></span></div></div>
   <div class="dots"><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div></div>
