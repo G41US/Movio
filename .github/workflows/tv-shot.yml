@@ -67,6 +67,12 @@ jobs:
             adb shell input keyevent KEYCODE_DPAD_RIGHT
             sleep 3
             adb exec-out screencap -p > shots/4_lower.png
+            adb shell dumpsys gfxinfo com.g41us.movio reset >/dev/null; sleep 6
+            adb shell dumpsys gfxinfo com.g41us.movio | grep -E "Total frames|Janky|percentile" > shots/perf_idle.txt
+            adb shell dumpsys gfxinfo com.g41us.movio reset >/dev/null
+            for k in RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT DOWN DOWN LEFT LEFT LEFT DOWN RIGHT RIGHT UP UP UP RIGHT RIGHT RIGHT; do adb shell input keyevent KEYCODE_DPAD_$k; sleep 0.4; done
+            sleep 2
+            adb shell dumpsys gfxinfo com.g41us.movio | grep -E "Total frames|Janky|percentile" > shots/perf_move.txt
             sleep 1
             PKG=$(adb shell pm list packages | grep -o 'com.g41us.movio[a-z.]*' | head -1)
             adb shell am start -W -n com.g41us.movio/.PlayerActivity --ei id 1399 --es kind TV --es name Test --ei s 1 --ei e 3 --ez demo_slow true
