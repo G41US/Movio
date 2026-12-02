@@ -9,7 +9,7 @@ async def main():
             pg.on("pageerror", lambda e: print("pageerror", e))
             await pg.goto("http://localhost:8000/web/index.html")
             await pg.evaluate("localStorage.setItem('p.done','1');localStorage.setItem('p.name','Marvelous')")
-            await pg.goto("http://localhost:8000/web/index.html#/", wait_until="networkidle"); await pg.wait_for_timeout(5000)
+            await pg.reload(wait_until="networkidle"); await pg.wait_for_timeout(5000)
             await pg.screenshot(path=f"shots/new-{name}.png")
             await pg.evaluate("document.getElementById('view').scrollTo(0, %d)" % (760 if not mobile else 700)); await pg.wait_for_timeout(1500)
             await pg.screenshot(path=f"shots/new-{name}-rows.png")
