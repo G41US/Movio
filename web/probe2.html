@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Movio · player test 2</title>
+<style>
+  body { margin: 0; padding: 20px; background: #0b0b10; color: #fff; font: 600 15px/1.4 -apple-system, system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; } h2 { font-size: 16px; margin: 18px 0 6px; color: #ccd; } p { color: #aab; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; } td { padding: 7px 6px; border-bottom: 1px solid #222; font-size: 13px; word-break: break-all; }
+  .ok { color: #4ade80; } .no { color: #f87171; } .wait { color: #aab; }
+  #box { position: fixed; right: 0; bottom: 0; width: 320px; height: 180px; opacity: .02; pointer-events: none; }
+  #box iframe { position: absolute; inset: 0; width: 320px; height: 180px; border: 0; }
+</style></head>
+<body>
+<h1>Player test 2</h1>
+<p id="msg">Keep this page open. Don't tap anything until it asks you to.</p>
+<h2>1 · Their player opened directly</h2><table id="a"></table>
+<h2>2 · Starts by itself</h2><table id="b"></table>
+<h2>3 · Obeys Movio</h2><table id="c"></table>
+<div id="box"></div>
+<script>
+const HELPER = "https://movio-helper.g41us-jarvis.workers.dev", ID = 1255833;  // Whalefall
+const NOPOP = "allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock";
+const box = document.getElementById("box"), frames = [];
+const report = (stage, err) => fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: "test2", stage, err: navigator.userAgent.slice(13, 60) + " | " + err }) }).catch(() => {});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function frame(url, { sandbox, allow = "autoplay; fullscreen; encrypted-media" } = {}) {
+  const el = document.createElement("iframe");
+  if (sandbox) el.setAttribute("sandbox", sandbox);
+  el.setAttribute("allow", allow); el.src = url; box.append(el);
+  const f = { el, heard: false, status: null };
+  frames.push(f); return f;
+}
+// Which frame a message came from (it may come from a frame inside it).
+window.addEventListener("message", (e) => {
+  const s = typeof e.data === "string" ? e.data : JSON.stringify(e.data || "");
+  if (!/PLAYER_|MEDIA_DATA/.test(s)) return;
+  for (const f of frames) {
+    let w = e.source;
+    for (let i = 0; w && i < 6; i++, w = w.parent) if (w === f.el.contentWindow) {
+      f.heard = true;
+      const d = e.data && e.data.data;
+      if (d && typeof d.player_status === "string") f.status = d.player_status;
+      else if (d && typeof d.paused === "boolean") f.status = d.paused ? "paused" : "playing";
+      return;
+    }
+  }
+});
+function row(t, cells) { const tr = document.createElement("tr"); tr.innerHTML = cells.map((c) => `<td>${c}</td>`).join(""); document.getElementById(t).append(tr); return tr; }
+const mark = (ok, yes, no) => `<span class="${ok ? "ok" : "no"}">${ok ? yes : no}</span>`;
+
+async function partA() {
+  const urls = [
+    `https://stellarconductornexus.com/embed/movie/${ID}`,
+    `https://stellarconductornexus.com/embed/player/movie/${ID}`,
+    `https://vsembed.ru/embed/movie/${ID}`,
+    `https://vsembed.su/embed/movie/${ID}`,
+    `https://vidsrc-embed.ru/embed/movie/${ID}`,
+    `https://vidsrcme.ru/embed/movie/${ID}`,
+    `https://vaplayer.ru/embed/movie/${ID}`,
+  ];
+  const tests = [];
+  for (const u of urls) for (const boxed of [true, false]) {
+    const f = frame(u, boxed ? { sandbox: NOPOP } : {});
+    tests.push({ u, boxed, f, tr: row("a", [u.replace("https://", "").replace(`/${ID}`, ""), boxed ? "boxed" : "open", '<span class="wait">testing…</span>']) });
+  }
+  await sleep(25000);
+  for (const t of tests) { t.tr.lastChild.innerHTML = mark(t.f.heard, "plays", "nothing"); t.f.el.remove(); }
+  report("test2 direct", tests.map((t) => `${t.u.replace("https://", "").replace(`/embed`, "").replace(`/${ID}`, "")} ${t.boxed ? "boxed" : "open"}: ${t.f.heard ? "plays" : "no"}`).join("; "));
+}
+
+async function partBC() {
+  const S = { Prime: `https://ythd.org/embed/movie/${ID}?autoplay=1`, VIP: `https://embed.vidsrc.si/embed/movie/${ID}?autoplay=1` };
+  const runs = [];
+  for (const [n, u] of Object.entries(S)) for (const allow of ["autoplay; fullscreen", "autoplay *; fullscreen *"]) {
+    runs.push({ n, allow, f: frame(u, { allow }), tr: row("b", [n, allow.split(";")[0], '<span class="wait">testing…</span>']) });
+  }
+  await sleep(20000);
+  for (const r of runs) r.tr.lastChild.innerHTML = mark(r.f.status === "playing", "starts", r.f.heard ? "waits for a tap" : "nothing");
+  report("test2 autoplay", runs.map((r) => `${r.n} ${r.allow.split(";")[0]}: ${r.f.status || (r.f.heard ? "loaded" : "nothing")}`).join("; "));
+
+  // Commands: on a frame that's playing, see whether any of these pauses it.
+  const cmds = (v) => [
+    { player: true, action: v }, { player: true, action: v, type: "PLAYER_COMMAND" }, { type: "PLAYER_COMMAND", action: v },
+    { type: "PLAYER_COMMAND", command: v }, { action: v }, { type: v }, { event: v }, { method: v }, v,
+    JSON.stringify({ player: true, action: v }), { type: "player", action: v }, { cmd: v },
+  ];
+  const results = [];
+  for (const n of ["Prime", "VIP"]) {
+    let r = runs.find((x) => x.n === n && x.f.status === "playing");
+    const tr = row("c", [n, '<span class="wait">testing…</span>']);
+    if (!r) {
+      // Didn't start by itself: show it and ask for one tap on its play button.
+      const f = frame(S[n], { allow: "autoplay *; fullscreen *" });
+      f.el.style.cssText = "position:fixed;left:0;right:0;bottom:0;width:100%;height:45vh;opacity:1;pointer-events:auto;z-index:9;border:0";
+      document.body.append(f.el);
+      document.getElementById("msg").textContent = `Now tap play on the ${n} film at the bottom (close any ad tab and come back), then wait.`;
+      for (let k = 0; k < 90 && f.status !== "playing"; k++) await sleep(500);
+      r = { n, f };
+      if (f.status !== "playing") { tr.lastChild.innerHTML = '<span class="no">not playing, can\'t test</span>'; results.push(`${n}: not playing`); f.el.remove(); continue; }
+      await sleep(3000);
+    }
+    let found = null;
+    for (const c of cmds("pause")) {
+      r.f.status = "playing";
+      r.f.el.contentWindow.postMessage(c, "*");
+      for (let k = 0; k < 14 && r.f.status === "playing"; k++) await sleep(500);
+      if (r.f.status !== "playing") { found = c; r.f.el.contentWindow.postMessage(typeof c === "string" ? c.replace("pause", "play") : JSON.parse(JSON.stringify(c).replace("pause", "play")), "*"); break; }
+    }
+    tr.lastChild.innerHTML = mark(!!found, "obeys " + JSON.stringify(found), "ignores all");
+    if (r.f.el.style.opacity === "1") r.f.el.remove();
+    results.push(`${n}: ${found ? JSON.stringify(found) : "ignores all"}`);
+  }
+  report("test2 commands", results.join("; "));
+  runs.forEach((r) => r.f.el.remove());
+}
+
+(async () => {
+  await partA();
+  await partBC();
+  document.getElementById("msg").textContent = "Done. You can close this page.";
+})();
+</script>
+</body></html>
