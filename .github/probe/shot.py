@@ -1,20 +1,40 @@
-import asyncio
+import asyncio, json
 from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch()
-        for name, vp, mobile in [("desk", {"width": 1440, "height": 900}, False), ("phone", {"width": 390, "height": 844}, True)]:
-            ctx = await b.new_context(viewport=vp, is_mobile=mobile, has_touch=mobile, device_scale_factor=2 if mobile else 1)
-            pg = await ctx.new_page()
-            pg.on("pageerror", lambda e: print("pageerror", e))
-            await pg.goto("http://localhost:8000/web/index.html")
-            await pg.evaluate("localStorage.setItem('p.done','1');localStorage.setItem('p.name','Marvelous')")
-            await pg.reload(wait_until="networkidle"); await pg.wait_for_timeout(5000)
-            await pg.screenshot(path=f"shots/new-{name}.png")
-            await pg.evaluate("document.getElementById('view').scrollTo(0, %d)" % (760 if not mobile else 700)); await pg.wait_for_timeout(1500)
-            await pg.screenshot(path=f"shots/new-{name}-rows.png")
-            await pg.goto("http://localhost:8000/web/index.html#/movies", wait_until="networkidle"); await pg.wait_for_timeout(3500)
-            await pg.screenshot(path=f"shots/new-{name}-movies.png")
-            await ctx.close()
+        b = await p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+        ctx = await b.new_context(viewport={"width": 1280, "height": 800})
+        pg = await ctx.new_page()
+        seen = []
+        def req(r):
+            u = r.url
+            if any(k in u for k in ["m3u8", ".mp4", "embed", "player", "/api/", "source", "stream", ".vtt", ".srt"]) and not u.endswith((".js", ".css", ".png", ".jpg", ".svg", ".woff2")):
+                seen.append(u)
+        async def resp(r):
+            u = r.url
+            if "m3u8" in u or "mpegurl" in (r.headers.get("content-type") or ""):
+                print("STREAM", r.status, u[:300], "| acao:", r.headers.get("access-control-allow-origin"), "| ref:", (await r.request.all_headers()).get("referer"))
+        ctx.on("request", req); ctx.on("response", lambda r: asyncio.ensure_future(resp(r)))
+        for u in ["https://cineshine.org/", "https://cineshine.org/movie/1255833", "https://cineshine.org/watch/movie/1255833"]:
+            try:
+                r = await pg.goto(u, wait_until="domcontentloaded", timeout=45000); await pg.wait_for_timeout(6000)
+                print("PAGE", u, r.status if r else None, "->", pg.url)
+            except Exception as e: print("PAGE", u, "ERR", e)
+        print("LINKS", json.dumps(await pg.eval_on_selector_all("a[href]", "els => [...new Set(els.map(e => e.href))].filter(h => /1255833|watch|movie/.test(h)).slice(0, 20)")))
+        print("BUTTONS", json.dumps(await pg.eval_on_selector_all("button", "els => els.map(e => e.innerText.trim()).filter(Boolean).slice(0, 40)")))
+        for name in ["Jade", "Amber"]:
+            seen.clear()
+            try:
+                btns = pg.get_by_text(name, exact=True)
+                if await btns.count() == 0:
+                    for opener in ["Cobalt", "Servers", "Server"]:
+                        o = pg.get_by_text(opener, exact=True)
+                        if await o.count(): await o.first.click(timeout=3000); await pg.wait_for_timeout(1000); break
+                await pg.get_by_text(name, exact=True).first.click(timeout=5000)
+                await pg.wait_for_timeout(15000)
+                print("SERVER", name, "iframes:", json.dumps([f.url[:200] for f in pg.frames][:8]))
+                print("SERVER", name, "requests:", json.dumps([s[:200] for s in seen][:25]))
+                await pg.screenshot(path=f"shots/cs-{name}.png")
+            except Exception as e: print("SERVER", name, "ERR", str(e)[:200])
         await b.close()
 asyncio.run(main())
