@@ -69,7 +69,7 @@ jobs:
             adb exec-out screencap -p > shots/4_lower.png
             sleep 1
             PKG=$(adb shell pm list packages | grep -o 'com.g41us.movio[a-z.]*' | head -1)
-            adb shell am start -W -n $PKG/com.g41us.movio.PlayerActivity --ei id 1399 --es kind TV --es name Test --ei s 1 --ei e 3 --ez demo_slow true
+            adb shell am start -W -n com.g41us.movio/.PlayerActivity --ei id 1399 --es kind TV --es name Test --ei s 1 --ei e 3 --ez demo_slow true
             sleep 8
             adb exec-out screencap -p > shots/5_slow.png
             adb shell input keyevent DPAD_CENTER
@@ -77,7 +77,7 @@ jobs:
             adb exec-out screencap -p > shots/6_picked.png
             adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
             adb logcat -c
-            adb shell am start -W -n $PKG/com.g41us.movio.PlayerActivity --ei id 1399 --es kind TV --es name Test --ei s 1 --ei e 3
+            adb shell am start -W -n com.g41us.movio/.PlayerActivity --ei id 1399 --es kind TV --es name Test --ei s 1 --ei e 3
             sleep 26
             adb exec-out screencap -p > shots/7_real_slow.png
             adb shell input keyevent DPAD_CENTER
