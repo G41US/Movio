@@ -3,6 +3,8 @@ package com.g41us.movio
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -48,7 +50,7 @@ private class RailItem(val label: String, val icon: Int, val active: Boolean, va
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit, onSettings: () -> Unit, open: Boolean, onOpen: (Boolean) -> Unit, onRight: () -> Unit) {
-    val w by animateDpAsState(if (open) 270.dp else TvRailWidth, tween(220), label = "rail")
+    val w by animateDpAsState(if (open) 270.dp else TvRailWidth, tween(280), label = "rail")
     val items = listOf(
         RailItem("Home", R.drawable.ic_home, top == null && tab == Tab.HOME) { onTab(Tab.HOME) },
         RailItem("Search", R.drawable.ic_search, top == null && tab == Tab.SEARCH) { onTab(Tab.SEARCH) },
@@ -65,12 +67,16 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // Choosing an item opens that page and closes the menu (focus moves onto the page).
     val picked: (RailItem) -> Unit = { item -> item.onClick(); scope.launch { kotlinx.coroutines.delay(200); onRight(); kotlinx.coroutines.delay(250); onRight() } }
+    // 0 = folded pill, 1 = open menu; everything below eases between the two.
+    val k by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f,
+        tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "menu") // no spring: overshoot would make paddings negative
     Box(
         Modifier.fillMaxHeight().width(w)
-            // Folded: no panel at all, just the icons over the picture. Open: a dark wash so the names read.
-            .background(if (open) Brush.horizontalGradient(0f to Ink, .72f to Ink.copy(alpha = .94f), 1f to Color.Transparent)
-                // Folded: just a soft shade behind the icons so they read over pictures. No panel, no edge.
-                else Brush.horizontalGradient(0f to Ink.copy(alpha = .55f), .5f to Ink.copy(alpha = .3f), 1f to Color.Transparent))
+            // Open: the dark wash that fades into the page. Folded: nothing (the pill carries itself).
+            .drawWithContent {
+                if (k > 0f) drawRect(Brush.horizontalGradient(0f to Ink.copy(alpha = k), .72f to Ink.copy(alpha = .94f * k), 1f to Color.Transparent))
+                drawContent()
+            }
             .onFocusChanged { onOpen(it.hasFocus) }
             .onPreviewKeyEvent { e ->
                 if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { onRight(); true } else false
@@ -82,40 +88,51 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
             }
             .focusGroup(),
     ) {
-        Column(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 14.dp)) {
-            Spacer(Modifier.weight(1f))
-            items.forEach { RailButton(it, open) { picked(it) } }
-            Spacer(Modifier.weight(1f))
+        Column(Modifier.fillMaxSize().padding(top = 58.dp, bottom = 10.dp), verticalArrangement = Arrangement.Center) {
+            // Folded: a slim glass pill with a fine border. Open: the pill's glass and border melt away and it grows.
+            Column(
+                Modifier.padding(start = 12.dp * (1 - k)).width(48.dp + (270.dp - 48.dp) * k)
+                    .clip(RoundedCornerShape(24.dp * (1 - k)))
+                    .background(Color(0xFF16171F).copy(alpha = .62f * (1 - k)))
+                    .border(1.dp, Color.White.copy(alpha = .12f * (1 - k)), RoundedCornerShape(24.dp * (1 - k)))
+                    .padding(vertical = 4.dp),
+            ) { items.forEach { RailButton(it, open, k) { picked(it) } } }
         }
     }
 }
 
 @Composable
-private fun RailButton(item: RailItem, open: Boolean, onPick: () -> Unit) {
+private fun RailButton(item: RailItem, open: Boolean, k: Float, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-        // The page you're on: a short white bar at the screen edge.
-        if (item.active) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(22.dp).clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)).background(Color.White))
+    Box(Modifier.fillMaxWidth().height(38.dp + 8.dp * k)) {
+        // Open: the page you're on gets a short white bar at the screen edge.
+        if (item.active && k > 0f) Box(Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = k }.width(3.dp).height(22.dp)
+            .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)).background(Color.White))
         Row(
-            Modifier.padding(start = 14.dp, end = if (open) 18.dp else 0.dp)
-                .then(if (open) Modifier.fillMaxWidth() else Modifier.width(46.dp))
-                .height(42.dp)
-                .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
-                // The item you're on: a light glow that fades out to the right, no hard edge.
-                .background(if (focused) Brush.horizontalGradient(0f to Color.White.copy(alpha = .34f), .6f to Color.White.copy(alpha = .1f), 1f to Color.Transparent)
-                    else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
+            Modifier.padding(start = 5.dp + 9.dp * k, end = 5.dp + 13.dp * k, top = 1.dp, bottom = 1.dp)
+                .fillMaxSize()
+                .clip(if (open) RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp) else CircleShape)
+                .background(when {
+                    // Open: the item you're on glows and fades out to the right, no hard edge.
+                    open && focused -> Brush.horizontalGradient(0f to Color.White.copy(alpha = .34f), .6f to Color.White.copy(alpha = .1f), 1f to Color.Transparent)
+                    // Folded: the page you're on sits in a white bubble.
+                    !open && (focused || item.active) -> SolidColor(Color.White)
+                    else -> SolidColor(Color.Transparent)
+                })
                 .focusRequester(item.focus)
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onPick)
-                .padding(horizontal = 11.dp),
+                .padding(horizontal = 9.dp + 2.dp * k),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val tint = when { focused || item.active -> Color.White; else -> Color.White.copy(alpha = .5f) }
-            Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(24.dp))
-            if (open) {
-                Spacer(Modifier.width(16.dp))
+            val lit = !open && (focused || item.active)
+            val tint = when { lit -> Ink; focused || item.active -> Color.White; else -> Color.White.copy(alpha = .55f) }
+            Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(20.dp + 4.dp * k))
+            if (k > .05f) {
+                Spacer(Modifier.width(16.dp * k))
                 Text(item.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (focused || item.active) Color.White else Soft,
-                    style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    style = jakarta(), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                    modifier = Modifier.graphicsLayer { alpha = k; translationX = (1 - k) * -12.dp.toPx() })
             }
         }
     }
