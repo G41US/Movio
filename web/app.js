@@ -1245,14 +1245,13 @@ async function start(name, auto = true) {
   return viaHelper(name.toLowerCase());
 }
 
-/** Prime, Swift, VIP: the site's own player inside Movio's page (its controls; pop-up ads are blocked). */
+/** Prime, Swift, VIP: the site's own player inside Movio's page, with its controls (it refuses to run boxed in, so its ad tabs can open). */
 function embed(name) {
   const me = P;
   me.hls?.destroy(); me.hls = null;
   me.playing = true;   // no "taking longer" panel over it: if it doesn't play, Sources has the others
   const st = document.getElementById("stage");
-  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen
-    sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock"></iframe>`;
+  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
   if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); }
 }
 
