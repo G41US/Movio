@@ -67,6 +67,23 @@ jobs:
             adb shell input keyevent KEYCODE_DPAD_RIGHT
             sleep 3
             adb exec-out screencap -p > shots/4_lower.png
+            adb root || true; sleep 3
+            PKG=$(adb shell pm list packages | grep -o 'com.g41us.movio[a-z.]*' | head -1)
+            adb shell am start -n $PKG/com.g41us.movio.PlayerActivity --ei id 1399 --es kind TV --es name Test --ei s 1 --ei e 3 --ez demo_slow true
+            sleep 8
+            adb exec-out screencap -p > shots/5_slow.png
+            adb shell input keyevent DPAD_CENTER
+            sleep 3
+            adb exec-out screencap -p > shots/6_picked.png
+            adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
+            adb logcat -c
+            adb shell am start -n $PKG/com.g41us.movio.PlayerActivity --ei id 1399 --es kind TV --es name Test --ei s 1 --ei e 3
+            sleep 26
+            adb exec-out screencap -p > shots/7_real_slow.png
+            adb shell input keyevent DPAD_CENTER
+            sleep 3
+            adb exec-out screencap -p > shots/8_real_picked.png
+            adb logcat -d | grep -iE "movio|AndroidRuntime" | tail -150 > shots/log.txt || true
       - uses: actions/upload-artifact@v4
         with:
           name: tv-shots
