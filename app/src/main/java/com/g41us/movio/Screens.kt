@@ -136,8 +136,9 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
     // Home: the page takes its colour from the top film (a soft, blurred copy of its picture behind everything).
     val amb = if (kind == null) (state as? Load.Done)?.value?.let { rows -> (rows.firstOrNull { it.name.startsWith("Trending") } ?: rows.firstOrNull())?.items?.firstOrNull { it.backdrop != null }?.backdrop } else null
     if (amb != null) Box(Modifier.fillMaxSize()) {
-        NetImage(Tmdb.img(amb, "w780"), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().blur(90.dp).graphicsLayer { alpha = .38f })
+        // A tiny copy stretched full screen is already soft; a live blur here redrew every frame and made TV boxes lag.
+        NetImage(Tmdb.img(amb, "w92"), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = .38f })
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, .55f to Ink.copy(alpha = .55f), 1f to Ink.copy(alpha = .9f))))
     }
     ScrollList(tv1, PaddingValues(bottom = dockSpace())) {
