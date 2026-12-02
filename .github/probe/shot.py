@@ -20,6 +20,8 @@ async def main():
                 r = await pg.goto(u, wait_until="domcontentloaded", timeout=45000); await pg.wait_for_timeout(6000)
                 print("PAGE", u, r.status if r else None, "->", pg.url)
             except Exception as e: print("PAGE", u, "ERR", e)
+        await pg.screenshot(path="shots/cs-watch.png")
+        print("TEXT", (await pg.evaluate("document.body.innerText"))[:400].replace("\n", " | "))
         print("LINKS", json.dumps(await pg.eval_on_selector_all("a[href]", "els => [...new Set(els.map(e => e.href))].filter(h => /1255833|watch|movie/.test(h)).slice(0, 20)")))
         print("BUTTONS", json.dumps(await pg.eval_on_selector_all("button", "els => els.map(e => e.innerText.trim()).filter(Boolean).slice(0, 40)")))
         for name in ["Jade", "Amber"]:
