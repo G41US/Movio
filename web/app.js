@@ -1261,7 +1261,8 @@ function embed(name) {
   const saved = positions[posKey(me.t, me.s, me.e)];
   const from = saved && saved[0] > 30 && (!saved[1] || saved[0] < saved[1] - 60) ? saved[0] : 0;
   me.emb = { t: from, dur: saved?.[1] || 0, playing: false, at: Date.now(), ctl, live: false, reload: !EMBED_CMD.has(name), from, tapFirst: true };
-  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e, from)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+  st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e, from)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen
+    ${BOXED.has(name) ? 'sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock"' : ""}></iframe>
     ${ctl ? `<div class="eover"><button class="ebig" aria-label="Play or pause"></button>
       <div class="ebar"><button class="eb" data-d="-10">−10</button><span class="et">0:00</span>
       <input class="eseek" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="ed">0:00</span><button class="eb" data-d="10">+10</button></div>
@@ -1273,6 +1274,8 @@ function embed(name) {
   embedTimer = setInterval(() => { if (P !== me || !me.emb) return clearInterval(embedTimer); embedDraw(); }, 250);
 }
 
+/** Players that still play boxed in (no pop-up ad tabs, no leaving Movio); Prime and VIP refuse to (sandbox test, iPhone). */
+const BOXED = new Set(["Swift"]);
 /** Players that obey Movio's page (play, pause, seek); the rest are reloaded at the spot instead. */
 const EMBED_CMD = new Set(["Swift"]);
 /** Prime/VIP: start (or carry on) at a spot by reloading the player there; pausing leaves the picture behind. */
