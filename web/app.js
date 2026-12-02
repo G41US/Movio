@@ -1259,6 +1259,7 @@ function embed(name) {
 /** What the site's player tells Movio's page (if anything): noted, so Movio's controls can learn to drive it. */
 let embedHeard = null;
 function listenEmbed(me, name) {
+  embedState = null;
   if (embedHeard) window.removeEventListener("message", embedHeard);
   const seen = new Set();
   embedHeard = (e) => {
@@ -1270,6 +1271,43 @@ function listenEmbed(me, name) {
     fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: name, title: me.t.name, stage: "player says", err: e.origin + " | " + String(d).slice(0, 600) }) }).catch(() => {});
   };
   window.addEventListener("message", embedHeard);
+  probeEmbed(me, name);
+}
+
+/** The player's playing/paused state, from whatever it announces. */
+let embedState = null;
+window.addEventListener("message", (e) => {
+  const d = e.data && typeof e.data === "object" ? e.data.data : null;
+  if (!d) return;
+  if (typeof d.paused === "boolean") embedState = d.paused ? "paused" : "playing";
+  else if (typeof d.player_status === "string") embedState = d.player_status;
+});
+
+/**
+ * Find out which command (if any) this player obeys: once it's playing, try each common way of saying "pause",
+ * see whether it reports pausing, then say "play" the same way. The answer is noted so Movio's controls can use it.
+ */
+async function probeEmbed(me, name) {
+  const pause = (v) => [
+    { type: "PLAYER_COMMAND", action: v }, { type: "PLAYER_COMMAND", command: v }, { type: "PLAYER_CONTROL", action: v },
+    { type: "COMMAND", command: v }, { type: v }, { type: v.toUpperCase() }, { method: v }, { action: v }, { command: v },
+    { cmd: v }, { event: "command", func: v + "Video", args: [] }, JSON.stringify({ context: "player.js", method: v }), v,
+  ];
+  for (let i = 0; i < 60 && P === me && embedState !== "playing"; i++) await sleep(1000);
+  if (P !== me || embedState !== "playing") return;
+  await sleep(4000);
+  const frame = () => document.querySelector("iframe.embed")?.contentWindow;
+  const tries = pause("pause");
+  let found = -1;
+  for (let i = 0; i < tries.length && P === me; i++) {
+    frame()?.postMessage(tries[i], "*");
+    await sleep(1500);
+    if (embedState && embedState !== "playing") { found = i; break; }
+  }
+  if (P !== me) return;
+  if (found >= 0) { frame()?.postMessage(pause("play")[found], "*"); }
+  fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: name, title: me.t.name, stage: "obeys",
+    err: found >= 0 ? JSON.stringify(tries[found]) : "nothing (state " + embedState + ")" }) }).catch(() => {});
 }
 
 /** Club / Peach streams, played through the helper so they play here in Movio's own player (no ads). */
