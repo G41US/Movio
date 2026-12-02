@@ -1253,6 +1253,23 @@ function embed(name) {
   const st = document.getElementById("stage");
   st.innerHTML = `<iframe class="embed" src="${EMBED[name](me.t, me.s, me.e)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
   if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); }
+  listenEmbed(me, name);
+}
+
+/** What the site's player tells Movio's page (if anything): noted, so Movio's controls can learn to drive it. */
+let embedHeard = null;
+function listenEmbed(me, name) {
+  if (embedHeard) window.removeEventListener("message", embedHeard);
+  const seen = new Set();
+  embedHeard = (e) => {
+    if (!P || P !== me || /g41us\.github\.io/.test(e.origin)) return;
+    let d; try { d = typeof e.data === "string" ? e.data : JSON.stringify(e.data); } catch { return; }
+    const shape = e.origin + " " + String(d).replace(/[0-9.]+/g, "#").slice(0, 120);
+    if (seen.has(shape) || seen.size > 25) return;
+    seen.add(shape);
+    fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: name, title: me.t.name, stage: "player says", err: e.origin + " | " + String(d).slice(0, 600) }) }).catch(() => {});
+  };
+  window.addEventListener("message", embedHeard);
 }
 
 /** Club / Peach streams, played through the helper so they play here in Movio's own player (no ads). */
