@@ -9,6 +9,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install playwright && python -m playwright install --with-deps chromium
-      - run: mkdir -p shots && python .github/probe/shot.py
+      - run: mkdir -p shots && (cd .github/probe && python -m http.server 8000 &) && sleep 2 && python .github/probe/shot.py
       - uses: actions/upload-artifact@v4
         with: { name: shots, path: shots }
