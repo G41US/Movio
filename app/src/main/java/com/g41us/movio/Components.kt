@@ -221,9 +221,9 @@ fun GhostButton(text: String, icon: Int?, modifier: Modifier = Modifier, onClick
     val lit = LocalWide.current && focused
     val ink = if (lit) Ink else Color.White
     Row(
-        modifier.onFocusChanged { focused = it.hasFocus }.clip(RoundedCornerShape(14.dp))
+        modifier.onFocusChanged { focused = it.hasFocus }.clip(CircleShape)
             .background(if (lit) Color.White else if (LocalWide.current) Color.White.copy(alpha = .14f) else Glass)
-            .border(1.dp, Edge, RoundedCornerShape(14.dp))
+            .border(1.dp, Edge, CircleShape)
             .tappable(onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
@@ -420,14 +420,18 @@ fun ContinueCard(p: Progress, progress: Float? = null, leftMs: Long? = null, onR
 fun RemoveDialog(name: String, onDismiss: () -> Unit, onRemove: () -> Unit) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.widthIn(max = 380.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF15161D)).padding(22.dp)) {
-            Text(t("Remove from Continue watching?"), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
+        Column(Modifier.widthIn(max = 380.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF15161D)).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(t("Remove from Continue watching?"), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Text(name, fontSize = 14.sp, color = Soft, style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton("Remove", R.drawable.ic_close, Modifier.focusRequester(focus)) { onRemove() }
-                GhostButton("Cancel", null) { onDismiss() }
+            Text(name, fontSize = 14.sp, color = Soft, style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            // Same height, side by side, centred.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                PrimaryButton("Remove", R.drawable.ic_close, Modifier.height(52.dp).focusRequester(focus)) { onRemove() }
+                GhostButton("Cancel", null, Modifier.height(52.dp)) { onDismiss() }
             }
         }
     }
