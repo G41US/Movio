@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -109,7 +111,7 @@ fun TopBar(title: String? = null, onBack: (() -> Unit)? = null, settingsActive: 
         }
         Box(if (LocalWide.current && onTab != null) Modifier.padding(end = 12.dp) else Modifier.weight(1f)) {
             if (title != null && !(LocalWide.current && onTab != null)) Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
-            else Logo(anchor = true)
+            else if (LocalWide.current || onBack != null) Logo(anchor = true)  // phone home: no logo, just the picture (as on the web app)
         }
         if (LocalWide.current && onTab != null) {
             Spacer(Modifier.weight(1f))
@@ -125,7 +127,15 @@ fun TopBar(title: String? = null, onBack: (() -> Unit)? = null, settingsActive: 
             }
             Spacer(Modifier.width(16.dp))
         }
-        GlassIcon(R.drawable.ic_settings, active = settingsActive, onClick = onSettings)
+        if (LocalWide.current) GlassIcon(R.drawable.ic_settings, active = settingsActive, onClick = onSettings)
+        else {
+            // Phone: your initial in a round orange avatar opens Settings (as on the web app).
+            val initial = I18n.name.trim().firstOrNull()?.uppercase()
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Brand).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
+                if (initial != null) Text(initial, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
+                else Icon(painterResource(R.drawable.ic_settings), null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 
@@ -150,7 +160,7 @@ fun Dock(tab: Tab?, onTab: (Tab) -> Unit, modifier: Modifier = Modifier) {
             .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().height(66.dp)
+            Modifier.fillMaxWidth().height(60.dp)
                 .shadow(28.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(Color(0xFF1D2030), Color(0xFF12141D))))
@@ -165,21 +175,12 @@ fun Dock(tab: Tab?, onTab: (Tab) -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 private fun DockItem(t: Tab, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    // Icons only (as on the web app); the tab you're on sits in a soft round light.
     val pill by animateDpAsState(if (active) 46.dp else 0.dp, label = "dock")
-    Column(
-        modifier.clip(RoundedCornerShape(18.dp)).focusGlow(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.height(30.dp).width(50.dp)) {
-            Box(Modifier.width(pill).height(30.dp).background(Brush.linearGradient(listOf(Violet.copy(alpha = .55f), Pink.copy(alpha = .45f))), CircleShape))
-            Icon(painterResource(t.icon), null, tint = if (active) Color.White else Muted, modifier = Modifier.size(21.dp))
-        }
-        Spacer(Modifier.height(3.dp))
-        Text(
-            t.label, fontSize = 10.sp, maxLines = 1, style = jakarta(),
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            color = if (active) Color.White else Muted,
-        )
+    Box(modifier.fillMaxHeight().clip(CircleShape).focusGlow(CircleShape).clickable(onClick = onClick).semantics { contentDescription = t.label },
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(pill).background(Color.White.copy(alpha = .14f), CircleShape))
+        Icon(painterResource(t.icon), null, tint = if (active) Color.White else Muted, modifier = Modifier.size(23.dp))
     }
 }
 
@@ -298,9 +299,9 @@ fun PosterCard(t: Title, width: Dp, onClick: () -> Unit) {
     Column(Modifier.width(width).tappable(onClick)) {
         Poster(t, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        Text(t.name, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = Soft, style = jakarta(),
+        Text(t.name, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White, style = jakarta(),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(listOfNotNull(t.year, if (t.kind == Kind.TV) "Series" else "Movie").joinToString("  ·  "), fontSize = 11.5.sp, color = Muted, style = jakarta(), maxLines = 1)
+        Text(listOfNotNull(t.rating.takeIf { it > 0 }?.let { "★ %.1f".format(it) }, t.year).joinToString(" · "), fontSize = 12.sp, color = Muted, style = jakarta(), maxLines = 1)
     }
 }
 
@@ -312,7 +313,7 @@ fun PosterRow(row: Row, onOpen: (Title) -> Unit) {
     LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd, top = if (tv) 12.dp else 0.dp, bottom = if (tv) 16.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(if (row.ranked) 4.dp else if (LocalWide.current) 16.dp else 12.dp)) {
         itemsIndexed(row.items, key = { _, t -> t.key }) { i, t ->
-            if (row.ranked) RankedCard(i + 1, t) { onOpen(t) } else PosterCard(t, if (tv) TvCard else if (LocalWide.current) 176.dp else 118.dp) { onOpen(t) }
+            if (row.ranked) RankedCard(i + 1, t) { onOpen(t) } else PosterCard(t, if (tv) TvCard else if (LocalWide.current) 176.dp else 132.dp) { onOpen(t) }
         }
     }
 }
@@ -427,7 +428,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
     var paused by remember { mutableStateOf(false) }
     LaunchedEffect(items, paused) { while (items.size > 1 && !paused) { delay(7000); index = (index + 1) % items.size } }
     val wide = LocalWide.current
-    val heroH = if (LocalTv.current) (screenDp().height * .86f).coerceAtLeast(420.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else 560.dp
+    val heroH = if (LocalTv.current) (screenDp().height * .86f).coerceAtLeast(420.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else (screenDp().height * .78f).coerceAtLeast(560.dp)
     Box(Modifier.fillMaxWidth().height(heroH).clipToBounds()) {
         val pre = LocalPreload.current
         val arts = remember(items) { androidx.compose.runtime.mutableStateMapOf<String, Art>().apply { items.forEach { t -> (pre["art:${t.key}"] as? Art)?.let { put(t.key, it) } } } }
@@ -447,22 +448,24 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
         }
         val t = items[index]
         Column(Modifier.align(Alignment.BottomStart).padding(start = Gutter, end = GutterEnd, bottom = 18.dp)
-            .then(if (wide) Modifier.width(560.dp) else Modifier).enterUp()) {
+            .then(if (wide) Modifier.width(560.dp) else Modifier.fillMaxWidth()).enterUp(),
+            horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally) {
             val logo = arts[t.key]?.logo
             val tvx = LocalTv.current
-            if (logo != null) NetImage(Tmdb.img(logo, "w500"), t.name, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
-                modifier = if (tvx) Modifier.width(380.dp).height(118.dp) else Modifier.width(260.dp).height(84.dp))
+            if (logo != null) NetImage(Tmdb.img(logo, "w500"), t.name, contentScale = ContentScale.Fit, alignment = if (wide) Alignment.BottomStart else Alignment.BottomCenter,
+                modifier = if (tvx) Modifier.width(380.dp).height(118.dp) else if (wide) Modifier.width(260.dp).height(84.dp) else Modifier.width(290.dp).height(96.dp))
             else Text(t.name, fontSize = if (wide) 40.sp else 34.sp, lineHeight = if (wide) 44.sp else 38.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, color = Color.White,
-                style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = if (wide) null else androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Meta(t)
-            if (wide && t.overview.isNotBlank()) {
+            if (t.overview.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(t.overview, fontSize = 14.sp, lineHeight = 20.sp, color = if (tvx) Soft.copy(alpha = .8f) else Soft, style = jakarta(), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(t.overview, fontSize = 14.sp, lineHeight = 20.sp, color = if (tvx) Soft.copy(alpha = .8f) else Soft, style = jakarta(), maxLines = if (wide) 3 else 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = if (wide) null else androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton("Play", R.drawable.ic_play_fill, if (wide) Modifier.widthIn(min = 200.dp).tvFirstFocus("hero") else Modifier.weight(1f)) { onPlay(t) }
+                PrimaryButton("Play", R.drawable.ic_play_fill, if (wide) Modifier.widthIn(min = 200.dp).tvFirstFocus("hero") else Modifier.widthIn(min = 140.dp)) { onPlay(t) }
                 PillPair(if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus, { onToggle(t) }, R.drawable.ic_info, { onOpen(t) })
             }
             Spacer(Modifier.height(16.dp))
