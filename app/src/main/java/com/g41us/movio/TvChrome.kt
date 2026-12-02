@@ -3,6 +3,7 @@ package com.g41us.movio
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -67,10 +68,9 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
     val picked: (RailItem) -> Unit = { item -> item.onClick(); scope.launch { kotlinx.coroutines.delay(200); onRight(); kotlinx.coroutines.delay(250); onRight() } }
     Box(
         Modifier.fillMaxHeight().width(w)
-            // Folded: no panel at all, just the icons over the picture. Open: a dark wash so the names read.
+            // Open: a dark wash so the names read. Folded: nothing here; the icons sit in a floating glass pill.
             .background(if (open) Brush.horizontalGradient(0f to Ink, .72f to Ink.copy(alpha = .94f), 1f to Color.Transparent)
-                // Folded: just a soft shade behind the icons so they read over pictures. No panel, no edge.
-                else Brush.horizontalGradient(0f to Ink.copy(alpha = .55f), .5f to Ink.copy(alpha = .3f), 1f to Color.Transparent))
+                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
             .onFocusChanged { onOpen(it.hasFocus) }
             .onPreviewKeyEvent { e ->
                 if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { onRight(); true } else false
@@ -82,10 +82,15 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
             }
             .focusGroup(),
     ) {
-        Column(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 14.dp)) {
-            Spacer(Modifier.weight(1f))
-            items.forEach { RailButton(it, open) { picked(it) } }
-            Spacer(Modifier.weight(1f))
+        Column(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 14.dp), verticalArrangement = Arrangement.Center) {
+            // Folded: the icons in one floating glass pill. Open: the same list with names.
+            Column(
+                Modifier.padding(start = 10.dp).then(if (open) Modifier.fillMaxWidth() else Modifier.width(58.dp))
+                    .clip(RoundedCornerShape(29.dp))
+                    .background(if (open) Color.Transparent else Color(0xFF16171F).copy(alpha = .62f))
+                    .border(1.dp, if (open) Color.Transparent else Color.White.copy(alpha = .12f), RoundedCornerShape(29.dp))
+                    .padding(vertical = 6.dp),
+            ) { items.forEach { RailButton(it, open) { picked(it) } } }
         }
     }
 }
@@ -93,30 +98,26 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
 @Composable
 private fun RailButton(item: RailItem, open: Boolean, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-        // The page you're on: a short white bar at the screen edge.
-        if (item.active) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(22.dp).clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)).background(Color.White))
-        Row(
-            Modifier.padding(start = 14.dp, end = if (open) 18.dp else 0.dp)
-                .then(if (open) Modifier.fillMaxWidth() else Modifier.width(46.dp))
-                .height(42.dp)
-                .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
-                // The item you're on: a light glow that fades out to the right, no hard edge.
-                .background(if (focused) Brush.horizontalGradient(0f to Color.White.copy(alpha = .34f), .6f to Color.White.copy(alpha = .1f), 1f to Color.Transparent)
-                    else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
-                .focusRequester(item.focus)
-                .onFocusChanged { focused = it.isFocused }
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onPick)
-                .padding(horizontal = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val tint = when { focused || item.active -> Color.White; else -> Color.White.copy(alpha = .5f) }
-            Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(24.dp))
-            if (open) {
-                Spacer(Modifier.width(16.dp))
-                Text(item.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (focused || item.active) Color.White else Soft,
-                    style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    Row(
+        Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            .then(if (open) Modifier.fillMaxWidth().padding(end = 12.dp) else Modifier.size(46.dp))
+            .height(46.dp)
+            .clip(CircleShape)
+            // The page you're on: a white bubble. The one the remote is on: a soft light one (white when it's both).
+            .background(when { item.active && !open -> Color.White; focused -> Color.White.copy(alpha = if (open) .2f else .28f); item.active -> Color.White.copy(alpha = .1f); else -> Color.Transparent })
+            .focusRequester(item.focus)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onPick)
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (open) Arrangement.Start else Arrangement.Center,
+    ) {
+        val tint = when { item.active && !open -> Ink; focused || item.active -> Color.White; else -> Color.White.copy(alpha = .55f) }
+        Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(23.dp))
+        if (open) {
+            Spacer(Modifier.width(16.dp))
+            Text(item.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (focused || item.active) Color.White else Soft,
+                style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

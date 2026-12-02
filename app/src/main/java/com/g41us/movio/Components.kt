@@ -202,9 +202,9 @@ fun PrimaryButton(text: String, icon: Int, modifier: Modifier = Modifier, onClic
     var focused by remember { mutableStateOf(false) }
     val lit = !tv || focused
     Row(
-        modifier.onFocusChanged { focused = it.hasFocus }.clip(RoundedCornerShape(14.dp))
+        modifier.onFocusChanged { focused = it.hasFocus }.clip(if (LocalTv.current) CircleShape else RoundedCornerShape(14.dp))
             .background(if (lit) Color.White else Color.White.copy(alpha = .14f)).tappable(onClick)
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .padding(horizontal = if (LocalTv.current) 30.dp else 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
         Icon(painterResource(icon), null, tint = if (lit) Ink else Color.White, modifier = Modifier.size(20.dp))
@@ -285,9 +285,9 @@ fun PosterCard(t: Title, width: Dp, onClick: () -> Unit) {
         Column(Modifier.width(width)) {
             Box(Modifier.onFocusChanged { focused = it.hasFocus }.tappableCard(RoundedCornerShape(12.dp), onClick)) { Poster(t, Modifier.fillMaxWidth()) }
             // The highlighted poster's name and details fade in underneath (space is kept so rows never jump).
-            val a by animateFloatAsState(if (focused) 1f else 0f, tween(220), label = "name")
+            val a by animateFloatAsState(if (focused || LocalTv.current) 1f else 0f, tween(220), label = "name")
             Column(Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp).graphicsLayer { alpha = a; translationY = (1 - a) * 6.dp.toPx() }) {
-                Text(t.name, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(),
+                Text(t.name, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = if (focused || !LocalTv.current) Color.White else Soft, style = jakarta(),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(t.year, if (t.kind == Kind.TV) com.g41us.movio.t("Series") else com.g41us.movio.t("Movie"), t.rating.takeIf { it > 0 }?.let { "★ %.1f".format(it) }).joinToString("  ·  "),
                     fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = Muted, style = jakarta(), maxLines = 1)
@@ -427,7 +427,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
     var paused by remember { mutableStateOf(false) }
     LaunchedEffect(items, paused) { while (items.size > 1 && !paused) { delay(7000); index = (index + 1) % items.size } }
     val wide = LocalWide.current
-    val heroH = if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else 560.dp
+    val heroH = if (LocalTv.current) (screenDp().height * .86f).coerceAtLeast(420.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else 560.dp
     Box(Modifier.fillMaxWidth().height(heroH).clipToBounds()) {
         val pre = LocalPreload.current
         val arts = remember(items) { androidx.compose.runtime.mutableStateMapOf<String, Art>().apply { items.forEach { t -> (pre["art:${t.key}"] as? Art)?.let { put(t.key, it) } } } }
@@ -458,13 +458,16 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
             Meta(t)
             if (wide && t.overview.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(t.overview, fontSize = 14.sp, lineHeight = 20.sp, color = if (tvx) Soft.copy(alpha = .8f) else Soft, style = jakarta(), maxLines = if (tvx) 2 else 3, overflow = TextOverflow.Ellipsis)
+                Text(t.overview, fontSize = 14.sp, lineHeight = 20.sp, color = if (tvx) Soft.copy(alpha = .8f) else Soft, style = jakarta(), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton("Play", R.drawable.ic_play_fill, if (wide) Modifier.widthIn(min = 200.dp).tvFirstFocus("hero") else Modifier.weight(1f)) { onPlay(t) }
-                GhostButton(if (saved(t)) "Saved" else "My List", if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus) { onToggle(t) }
-                GlassIcon(R.drawable.ic_info, size = 50.dp) { onOpen(t) }
+                if (tvx) PillPair(if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus, { onToggle(t) }, R.drawable.ic_info, { onOpen(t) })
+                else {
+                    GhostButton(if (saved(t)) "Saved" else "My List", if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus) { onToggle(t) }
+                    GlassIcon(R.drawable.ic_info, size = 50.dp) { onOpen(t) }
+                }
             }
             Spacer(Modifier.height(16.dp))
             // TV: slim bars that fill up until the next film shows. Phone: dots.
@@ -484,6 +487,25 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
                 }
             }
         }
+    }
+}
+
+/** TV: two round icon buttons joined in one glass pill (My List | Details), each lighting up when the remote is on it. */
+@Composable
+fun PillPair(left: Int, onLeft: () -> Unit, right: Int, onRight: () -> Unit) {
+    Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = .14f)).border(1.dp, Edge, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+        PillHalf(left, onLeft)
+        Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = .25f)))
+        PillHalf(right, onRight)
+    }
+}
+
+@Composable
+private fun PillHalf(icon: Int, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(Modifier.size(width = 64.dp, height = 50.dp).onFocusChanged { focused = it.hasFocus }.clip(CircleShape)
+        .background(if (focused) Color.White else Color.Transparent).tappable(onClick), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), null, tint = if (focused) Ink else Color.White, modifier = Modifier.size(22.dp))
     }
 }
 
