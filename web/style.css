@@ -626,3 +626,86 @@ body.in-setup #tabs, body.in-setup .pfp { display: none; }
 .cont .rm { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: rgba(10,11,16,.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); z-index: 2; }
 .cont .rm svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; }
 .cont .rm:hover { background: rgba(10,11,16,.85); }
+
+
+/* ---------- Look (after cinejoy.pk): one floating glass bar, full-screen top film with its logo,
+   pill buttons, big posters with their names, and the page tinted by the film at the top. ---------- */
+main { position: relative; z-index: 1; }
+#amb { position: fixed; inset: -10%; z-index: 0; background-size: cover; background-position: center; filter: blur(70px) saturate(1.5); opacity: 0; transition: opacity .8s, background-image .8s; pointer-events: none; }
+#amb.on { opacity: .45; }
+#amb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(7,8,13,.2), rgba(7,8,13,.75) 70%, var(--ink)); }
+
+/* Tab bar: a floating glass pill, icons only (phones) */
+#tabs { left: calc(12px + var(--left)); right: calc(12px + var(--right)); bottom: calc(10px + var(--bottom)); padding: 6px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12);
+  background: rgba(22,23,32,.55); -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%); box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+#tabs .tpill { display: flex; width: 100%; justify-content: space-between; }
+#tabs a { flex: 0 0 46px; height: 46px; justify-content: center; border-radius: 999px; color: #A9AAB8; transition: background .2s, color .2s; }
+#tabs a span { display: none; }
+#tabs svg { width: 23px; height: 23px; }
+#tabs a.on { color: #fff; background: rgba(255,255,255,.16); }
+main { padding-bottom: calc(96px + var(--bottom)); }
+
+/* Top film */
+.hero { height: 86vh; max-height: 760px; min-height: 520px; }
+.slide .shade { background: linear-gradient(rgba(7,8,13,.35), transparent 22%, transparent 40%, rgba(7,8,13,.65) 68%, var(--ink) 98%); }
+.slide .info { bottom: 44px; text-align: center; }
+.slide h3 { font-size: 34px; }
+.slide h3.haslogo img { position: static; inset: auto; width: auto; height: auto; object-fit: contain; display: block;
+  max-width: min(82%, 420px); max-height: 120px; margin: 0 auto 4px; filter: drop-shadow(0 4px 24px rgba(0,0,0,.55)); }
+.slide .meta { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 14px; color: #fff; }
+.slide .meta i { font-style: normal; opacity: .45; font-size: 10px; }
+.slide .ov { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.5; color: #E4E5EE; margin: 10px 0 0; font-weight: 600; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
+.slide .btns { justify-content: center; margin-top: 18px; }
+.btn.pill { border-radius: 999px; padding: 0 30px; height: 50px; font-weight: 800; }
+.pgroup { display: inline-flex; height: 50px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.18);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.pgroup > * { width: 58px; display: grid; place-items: center; color: #fff; }
+.pgroup > * + * { border-left: 1px solid rgba(255,255,255,.22); }
+.pgroup svg { width: 21px; height: 21px; fill: currentColor; }
+.dots { bottom: 16px; }
+
+/* Rows: bigger posters with the name, rating and year underneath */
+.rows { gap: 30px; }
+h2 { font-weight: 700; }
+.card:not(.cont):not(.ranked) { width: 128px; }
+.poster { width: 128px; height: 192px; border-radius: 14px; box-shadow: 0 10px 26px rgba(0,0,0,.4); }
+.card .cap { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card b.cap { font-size: 13px; font-weight: 600; margin-top: 9px; }
+.card small.cap { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-top: 2px; min-height: 1em; }
+.grid .card:not(.cont):not(.ranked) { width: auto; }
+.cont { border-radius: 16px; }
+
+/* Laptops: brand on the left, the same pill floating at the top right with words */
+@media (min-width: 1000px) and (pointer: fine) {
+  #tabs { left: 0; right: 0; top: 0; bottom: auto; height: 84px; padding: 0 104px 0 48px; border: 0; border-radius: 0; box-shadow: none; justify-content: space-between;
+    background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; transition: background .3s; }
+  body.scrolled #tabs { background: rgba(7,8,13,.6); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%); }
+  #tabs .tpill { width: auto; gap: 2px; padding: 5px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12);
+    background: rgba(22,23,32,.5); -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%); }
+  #tabs a { flex: 0 0 auto; height: 38px; padding: 0 16px; border-radius: 999px; gap: 7px; font-size: 14px; font-weight: 600; color: #C3C4D0; background: none; }
+  #tabs a span { display: inline; }
+  #tabs a svg { display: none; width: 16px; height: 16px; }
+  #tabs a.on { background: #fff; color: #07080D; }
+  #tabs a.on svg { display: block; }
+  #tabs a:hover:not(.on) { background: rgba(255,255,255,.08); color: #fff; }
+  .pfp { top: 23px; }
+  main { top: 0; padding-bottom: 60px; }
+  .pad-top { padding-top: 100px; }
+  .hero { height: 92vh; max-height: 880px; }
+  .slide .shade { background: linear-gradient(90deg, rgba(7,8,13,.85), rgba(7,8,13,.3) 45%, transparent 70%), linear-gradient(transparent 55%, var(--ink) 98%); }
+  .slide .info { left: 64px; bottom: 150px; max-width: 580px; text-align: left; }
+  .slide h3.haslogo img { margin: 0 0 6px; max-width: 460px; max-height: 170px; }
+  .slide .meta { justify-content: flex-start; font-size: 15px; margin-top: 16px; }
+  .slide .ov { -webkit-line-clamp: 3; font-size: 16px; line-height: 1.6; margin-top: 14px; }
+  .slide .btns { justify-content: flex-start; margin-top: 24px; }
+  .btn.pill { height: 52px; }
+  .pgroup { height: 52px; } .pgroup > * { width: 62px; }
+  .pgroup > *:hover { background: rgba(255,255,255,.1); }
+  .dots { width: auto; right: 64px; bottom: 170px; justify-content: flex-end; }
+  .hero + .rows { margin-top: -96px; position: relative; }
+  .card:not(.cont):not(.ranked) { width: 200px; }
+  .poster { width: 200px; height: 300px; }
+  .card b.cap { font-size: 14px; margin-top: 10px; }
+  .card small.cap { font-size: 12.5px; }
+  .grid .poster { width: 100%; height: auto; }
+}

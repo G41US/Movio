@@ -500,7 +500,8 @@ const browseRows = (kind) => kids() ? kidsRows().then((r) => r.filter((x) => x.i
 // ---------- Pieces ----------
 const href = (t) => `#/title/${t.kind}/${t.id}`;
 const playHref = (t, s = 1, e = 1) => `#/play/${t.kind}/${t.id}/${s}/${e}`;
-const poster = (t) => `<a class="card" href="${href(remember(t))}"><img class="poster" loading="lazy" src="${img(t.poster, "w342")}" alt=""></a>`;
+const stars = (t) => [t.rating > 0 ? `★ ${t.rating.toFixed(1)}` : "", t.year].filter(Boolean).join(" · ");
+const poster = (t) => `<a class="card" href="${href(remember(t))}"><img class="poster" loading="lazy" src="${img(t.poster, "w342")}" alt=""><b class="cap">${esc(t.name)}</b><small class="cap">${esc(stars(t))}</small></a>`;
 const ranked = (t, i) => `<a class="card ranked" href="${href(remember(t))}"><b>${i + 1}</b><img class="poster" loading="lazy" src="${img(t.poster, "w342")}" alt=""></a>`;
 const rowHtml = (r) => `<section class="row"><h2>${esc(r.name)}</h2><div class="scroll">${r.items.map((t, i) => (r.ranked ? ranked(t, i) : poster(t))).join("")}</div></section>`;
 const loading = () => `<div class="loading"><div class="spin"></div></div>`;
@@ -736,14 +737,13 @@ async function home() {
   view.innerHTML = `
     <button class="pfp ${initial ? "named" : ""}" onclick="profileMenu()" aria-label="Profile">${initial ? esc(initial) : '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z"/></svg>'}</button>
     <section class="hero"><div class="slides">${trending.map((t) => `
-      <div class="slide"><img src="${img(t.backdrop, "w1280")}" alt=""><div class="shade"></div>
-        <div class="info"><h3>${esc(t.name)}</h3>
-          <div class="meta">${[t.year, I.t(t.kind === "tv" ? "Series" : "Movie"), "★ " + t.rating.toFixed(1)].filter(Boolean).join("  ·  ")}</div>
+      <div class="slide" data-bg="${img(t.backdrop, "w780")}"><img src="${img(t.backdrop, "w1280")}" alt=""><div class="shade"></div>
+        <div class="info"><h3 data-logo="${key(t)}">${esc(t.name)}</h3>
+          <div class="meta">${[t.rating > 0 ? `<span>★ ${t.rating.toFixed(1)}</span>` : "", t.year ? `<span>${esc(t.year)}</span>` : "", `<span>${I.t(t.kind === "tv" ? "Series" : "Movie")}</span>`].filter(Boolean).join("<i>•</i>")}</div>
           <p class="ov">${esc(t.overview)}</p>
           <div class="btns">
-            <a class="btn white" href="${playTarget(t)}">${ICON.play}Play</a>
-            <button class="btn glass" data-list="${key(t)}">${inList(t) ? ICON.check : ICON.plus}My List</button>
-            <a class="btn glass round" href="${href(t)}">${ICON.info}</a>
+            <a class="btn white pill" href="${playTarget(t)}">${ICON.play}Play</a>
+            <span class="pgroup"><button data-list="${key(t)}" aria-label="${I.t("My List")}">${inList(t) ? ICON.check : ICON.plus}</button><a href="${href(t)}" aria-label="${I.t("Details")}">${ICON.info}</a></span>
           </div></div></div>`).join("")}</div>
       <div class="dots">${trending.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div></section>
     <div class="rows">
@@ -752,6 +752,27 @@ async function home() {
       ${rs.map(rowHtml).join("")}
     </div>`;
   heroCarousel();
+  heroLogos(trending);
+}
+
+/** The film's own title logo in place of plain text (English or no-language logos from TMDB). */
+function heroLogos(list) {
+  for (const t of list) tmdb(`${t.kind}/${t.id}/images`, { include_image_language: "en,null" }).then((o) => {
+    const l = (o.logos || [])[0];
+    const h = view.querySelector(`[data-logo="${key(t)}"]`);
+    if (!l || !h) return;
+    const im = new Image();
+    im.onload = () => { h.innerHTML = ""; h.classList.add("haslogo"); h.append(im); };
+    im.alt = t.name; im.src = img(l.file_path, "w500");
+  }).catch(() => {});
+}
+
+/** The page takes its colour from the film at the top (a blurred copy of its picture behind everything). */
+function ambient(url) {
+  let a = document.getElementById("amb");
+  if (!a) { a = document.createElement("div"); a.id = "amb"; document.body.prepend(a); }
+  if (url && a.dataset.u !== url) { a.dataset.u = url; a.style.backgroundImage = `url("${url}")`; }
+  a.classList.toggle("on", !!url);
 }
 
 function heroCarousel() {
@@ -759,9 +780,12 @@ function heroCarousel() {
   if (!s) return;
   const dots = [...view.querySelectorAll(".dots i")];
   let i = 0, touched = 0;
+  const slides = [...s.querySelectorAll(".slide")];
+  ambient(slides[0]?.dataset.bg);
   s.addEventListener("scroll", () => {
     i = Math.round(s.scrollLeft / s.clientWidth);
     dots.forEach((d, k) => d.classList.toggle("on", k === i));
+    ambient(slides[i]?.dataset.bg);
   }, { passive: true });
   s.addEventListener("touchstart", () => (touched = Date.now()), { passive: true });
   const timer = setInterval(() => {
@@ -1863,6 +1887,9 @@ function sheet(title, opts) {
   (document.querySelector(".player.sideways") || document.body).append(scrim, s);
 }
 
+// The top bar gets a frosted backing once the page scrolls under it.
+view.addEventListener("scroll", () => document.body.classList.toggle("scrolled", view.scrollTop > 30), { passive: true });
+
 // ---------- Routing ----------
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-list]");
@@ -1880,6 +1907,7 @@ async function route() {
   const parts = h.split("/").filter(Boolean);
   if (parts[0] !== "play") closePlayer();
   if (parts[0] !== "play" && parts[0] !== "party") TG.leave();
+  if (parts[0]) ambient(null);   // only the home page takes its colour from a film
   const tab = { "": "home", movies: "movies", tv: "tv", live: "live", search: "search", list: "list", together: "together" }[parts[0] || ""] || "";
   if (parts[0] !== "live") closeLive();
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
