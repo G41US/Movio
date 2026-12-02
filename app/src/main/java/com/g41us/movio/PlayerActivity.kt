@@ -426,10 +426,17 @@ class PlayerActivity : ComponentActivity() {
                         var slow by remember { mutableStateOf(false) }
                         val sourceButtonFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                         LaunchedEffect(Unit) { kotlinx.coroutines.delay(if (intent.getBooleanExtra("demo_slow", false)) 3_000 else 20_000); slow = true }
+                        val hostView = androidx.compose.ui.platform.LocalView.current
                         LaunchedEffect(slow) {
                             if (slow && tvDevice) {
-                                kotlinx.coroutines.delay(120)
-                                runCatching { sourceButtonFocus.requestFocus() }
+                                // The page Movio is searching may be holding the remote's focus: take it back to this
+                                // screen first, or OK goes to the hidden page and the button does nothing.
+                                webView.clearFocus()
+                                repeat(8) {
+                                    kotlinx.coroutines.delay(150)
+                                    hostView.requestFocus()
+                                    if (runCatching { sourceButtonFocus.requestFocus() }.isSuccess && hostView.hasFocus()) return@LaunchedEffect
+                                }
                             }
                         }
                         if (slow) {
@@ -475,7 +482,8 @@ class PlayerActivity : ComponentActivity() {
             val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 2).coerceAtLeast(0))
             val pick = remember { androidx.compose.ui.focus.FocusRequester() }
             // Remote: start on the source that's playing now (a few tries: the list may still be sliding in).
-            LaunchedEffect(Unit) { if (tvDevice) repeat(6) { kotlinx.coroutines.delay(120); if (runCatching { pick.requestFocus() }.isSuccess) return@LaunchedEffect } }
+            val hostView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { if (tvDevice) { webView.clearFocus(); repeat(8) { kotlinx.coroutines.delay(120); hostView.requestFocus(); if (runCatching { pick.requestFocus() }.isSuccess && hostView.hasFocus()) return@LaunchedEffect } } }
             LazyColumn(state = list) {
                 itemsIndexed(shown) { k, i -> run {
                     val s = Sources.all[i]
@@ -607,7 +615,7 @@ class PlayerActivity : ComponentActivity() {
         val url = source.url(kind, id, season, episode)
         pageHost = android.net.Uri.parse(url).host.orEmpty()
         webView.onResume()
-        webView.visibility = View.VISIBLE
+        webView.visibility = View.VISIBLE; webView.isFocusable = false   // still searching: the remote stays on Movio's screen, not the hidden page
         // VIP is FlixMovie's player and expects to be opened from there; the rest are happy with any site.
         webView.loadUrl(url, mapOf("Referer" to Sources.referer(source.name)))
         // Web-tagged sources also get a native stream-sniff attempt first; sourceFailed() falls back to their page.
@@ -780,7 +788,7 @@ class PlayerActivity : ComponentActivity() {
             webView.loadUrl(source.url(kind, id, season, episode), mapOf("Referer" to "https://braflix.at/"))
         }
         phase = Phase.WEB
-        webView.visibility = View.VISIBLE
+        webView.visibility = View.VISIBLE; webView.isFocusable = true
         webBar = true
         main.postDelayed({ if (phase == Phase.WEB) webBar = false }, 5000)
     }
@@ -802,7 +810,7 @@ class PlayerActivity : ComponentActivity() {
         webBar = false
         webView.evaluateJavascript("try{window.postMessage('movio-stage','*')}catch(e){}", null)
         playerView.visibility = View.GONE
-        webView.visibility = View.VISIBLE
+        webView.visibility = View.VISIBLE; webView.isFocusable = true
         controlsVisible = true
         failedSources.remove(sourceIndex)
         if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) pp.seekTo(p) }
@@ -936,7 +944,7 @@ class PlayerActivity : ComponentActivity() {
         webView.stopLoading()
         webView.loadUrl("about:blank")
         webView.onPause()
-        webView.visibility = View.INVISIBLE
+        webView.visibility = View.INVISIBLE; webView.isFocusable = false
     }
 
     private fun onStreamFailed() {
