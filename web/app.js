@@ -1290,7 +1290,8 @@ const embedSend = (command, extra = {}) => embedFrame()?.postMessage({ type: "PL
 // (player_progress, player_status).
 window.addEventListener("message", (ev) => {
   const e = P?.emb;
-  if (!e || ev.source !== embedFrame()) return;
+  // (From the player's page or a frame inside it, so by its shape rather than by which window sent it.)
+  if (!e || ev.origin === location.origin) return;
   const d = ev.data && typeof ev.data === "object" ? ev.data.data : null;
   if (!d) return;
   let t, dur, playing;
@@ -1303,6 +1304,7 @@ window.addEventListener("message", (ev) => {
   if (!e.live) {
     e.live = true;
     document.querySelector("#stage .eover")?.classList.add("live");
+    e.wake?.(6000);   // shown for a while first, so it's clear Movio's controls are there
     // Where you left off (Prime and VIP were already loaded there).
     if (!e.reload && e.from) embedSeek(e.from);
   }
@@ -1326,7 +1328,7 @@ async function embedSeek(t) {
 function embedControls(me) {
   const o = document.querySelector("#stage .eover"); if (!o) return;
   let idle = 0;
-  const wake = () => { o.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => me.emb?.playing && o.classList.add("idle"), 3000); };
+  const wake = (ms = 3500) => { o.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => me.emb?.playing && o.classList.add("idle"), ms); };
   o.onclick = (ev) => { if (ev.target === o) { o.classList.contains("idle") ? wake() : o.classList.add("idle"); } };
   o.querySelector(".ebig").onclick = () => {
     const e = me.emb;
@@ -1338,7 +1340,7 @@ function embedControls(me) {
   const bar = o.querySelector(".eseek");
   bar.oninput = () => { me.emb.dragging = true; o.querySelector(".et").textContent = clock((bar.value / 1000) * me.emb.dur); wake(); };
   bar.onchange = () => { me.emb.dragging = false; embedSeek((bar.value / 1000) * me.emb.dur); };
-  wake();
+  me.emb.wake = wake;
 }
 
 /** Movio's controls and subtitles follow the embedded player. */

@@ -179,6 +179,8 @@ img[src=""] { opacity: 0; }
 .stage iframe.embed ~ .subs { z-index: 3; }
 .eover { position: absolute; inset: 0; z-index: 2; display: none; }
 .eover.live { display: block; }
+/* Covers the site's own control bar (some players ignore being told to hide it). */
+.eover.live::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 76px; background: linear-gradient(transparent, #000 55%); pointer-events: none; }
 .eover .ebig { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center;
   background: rgba(20,20,28,.55); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.18); color: #fff; }
 .eover .ebig svg { width: 30px; height: 30px; fill: #fff; }
