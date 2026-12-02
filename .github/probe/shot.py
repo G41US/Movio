@@ -8,7 +8,7 @@ async def main():
         seen = []
         def req(r):
             u = r.url
-            if any(k in u for k in ["m3u8", ".mp4", "embed", "player", "/api/", "source", "stream", ".vtt", ".srt"]) and not u.endswith((".js", ".css", ".png", ".jpg", ".svg", ".woff2")):
+            if "cineshine.org/_next" not in u and "image.tmdb" not in u and not u.split("?")[0].endswith((".js", ".css", ".png", ".jpg", ".svg", ".woff2", ".webp", ".ico")):
                 seen.append(u)
         async def resp(r):
             u = r.url
@@ -36,6 +36,8 @@ async def main():
         print("TEXT", (await pg.evaluate("document.body.innerText"))[:400].replace("\n", " | "))
         print("LINKS", json.dumps(await pg.eval_on_selector_all("a[href]", "els => [...new Set(els.map(e => e.href))].filter(h => /1255833|watch|movie/.test(h)).slice(0, 20)")))
         print("BUTTONS", json.dumps(await pg.eval_on_selector_all("button", "els => els.map(e => e.innerText.trim()).filter(Boolean).slice(0, 40)")))
+        await pg.get_by_text("Switch", exact=True).first.click(timeout=4000); await pg.wait_for_timeout(1500)
+        print("AFTER SWITCH", json.dumps(await pg.eval_on_selector_all("button", "els => els.map(e => e.innerText.trim()).filter(Boolean).slice(0, 40)")))
         print("DEFAULT frames:", json.dumps([f.url[:200] for f in pg.frames][:8]), "requests:", json.dumps([x[:200] for x in seen][-20:]))
         for name in ["Jade", "Amber"]:
             seen.clear()
@@ -48,7 +50,8 @@ async def main():
                 await pg.get_by_text(name, exact=True).first.click(timeout=5000)
                 await pg.wait_for_timeout(15000)
                 print("SERVER", name, "iframes:", json.dumps([f.url[:200] for f in pg.frames][:8]))
-                print("SERVER", name, "requests:", json.dumps([s[:200] for s in seen][:25]))
+                print("SERVER", name, "requests:", json.dumps([s[:260] for s in seen][:40]))
+                print("SERVER", name, "video:", await pg.evaluate("JSON.stringify([...document.querySelectorAll('video')].map(v => [v.currentSrc || v.src, v.readyState, v.videoWidth, v.videoHeight, v.duration]))"))
                 await pg.screenshot(path=f"shots/cs-{name}.png")
             except Exception as e: print("SERVER", name, "ERR", str(e)[:200])
         await b.close()
