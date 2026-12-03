@@ -160,6 +160,8 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
         if (required != null) return@LaunchedEffect
         required = try { withContext(Dispatchers.IO) { Updates.latest() }?.versionName } catch (_: Exception) { null }
     }
+    // Also every 20 minutes while Movio stays open (a TV can sit on it for days).
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(20 * 60_000L); resumes++ } }
     // No internet at launch: go straight to Downloads.
     LaunchedEffect(Unit) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -212,6 +214,10 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
         androidx.compose.ui.platform.LocalLayoutDirection provides dir) {
     if (required != null) {
         BackHandler { (context as? android.app.Activity)?.finish() }
+        // Don't wait for a tap: start fetching it straight away, then open the installer.
+        LaunchedEffect(Unit) { if (update is UpdateState.Idle || update is UpdateState.UpToDate) onUpdate() }
+        // Came back without installing: put the installer straight back up.
+        LaunchedEffect(resumes) { if (update is UpdateState.Ready) onUpdate() }
         Box(Modifier.fillMaxSize()) {
             ForceUpdate(update) { onUpdate() }
             if (splash) Splash { splash = false }
@@ -245,6 +251,8 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
         }
         var railOpen by remember { mutableStateOf(false) }
         val pageFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val overlayFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        var wantPage by remember { mutableStateOf(0) }
         Box(Modifier.fillMaxSize().background(Ink)) {
             // TV: pages run full width (pictures go behind the menu icons); the clock heads each page.
             // ▶ from the menu returns to whatever you were on in the page.
@@ -271,10 +279,19 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
             }
             }
             }
+            // ▶ from the menu (or picking a page in it): into the page that's showing, never the one hidden underneath.
+            LaunchedEffect(wantPage) {
+                if (wantPage == 0) return@LaunchedEffect
+                repeat(6) {
+                    kotlinx.coroutines.delay(90)
+                    if (runCatching { (if (top != null) overlayFocus else baseFocus).requestFocus() }.isSuccess && !railOpen) return@LaunchedEffect
+                }
+            }
             LaunchedEffect(top == null) { if (top == null && isTv) { kotlinx.coroutines.delay(60); runCatching { baseFocus.requestFocus() } } }
             AnimatedContent(top, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "screen") { s ->
                 // Opaque and catches touches, so nothing reaches the page kept alive underneath.
-                if (s != null) Box(Modifier.fillMaxSize().background(Ink).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+                if (s != null) Box(Modifier.fillMaxSize().background(Ink).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                    .focusRequester(overlayFocus).focusGroup()) {
                 when (s) {
                     is Screen.Details -> DetailsScreen(s.title, store, ::open, { p -> stack.add(Screen.People(p)) }, ::trailer) { t, se, ep -> PlayerActivity.start(context, t, se, ep) }
                     is Screen.People -> PersonScreen(s.person, ::open)
@@ -305,7 +322,7 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
                     Box(Modifier.fillMaxSize().background(Ink.copy(alpha = .6f)))
                 }
                 TvRail(tab, top, onTab = { t -> stack.clear(); tab = t }, onDownloads = { if (top !is Screen.Downloads) stack.add(Screen.Downloads) },
-                    onSettings = { if (top !is Screen.Settings) stack.add(Screen.Settings) }, open = railOpen, onOpen = { railOpen = it }, onRight = { runCatching { pageFocus.requestFocus() } })
+                    onSettings = { if (top !is Screen.Settings) stack.add(Screen.Settings) }, open = railOpen, onOpen = { railOpen = it }, onRight = { wantPage++ })
                 TvLogo()
             }
             if (!isTv) bar()

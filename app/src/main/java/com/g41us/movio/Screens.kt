@@ -1036,7 +1036,9 @@ fun DownloadsScreen(onPlay: (DownloadInfo, String) -> Unit) {
             val info = DownloadInfo.from(d.request.data) ?: return@items
             val done = d.state == androidx.media3.exoplayer.offline.Download.STATE_COMPLETED
             val failed = d.state == androidx.media3.exoplayer.offline.Download.STATE_FAILED
-            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).tappableRow { if (done) onPlay(info, d.request.id) }, verticalAlignment = Alignment.CenterVertically) {
+            // The ✕ sits beside the row, not inside it, so the remote can reach it with ▶.
+            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).tappableRow { if (done) onPlay(info, d.request.id) }, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Panel)) {
                     NetImage(Tmdb.img(info.title.backdrop ?: info.title.poster, "w300"), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     if (done) Box(Modifier.align(Alignment.Center).size(32.dp).clip(RoundedCornerShape(50)).background(Ink.copy(alpha = .65f)), contentAlignment = Alignment.Center) {
@@ -1051,6 +1053,7 @@ fun DownloadsScreen(onPlay: (DownloadInfo, String) -> Unit) {
                     Text(when {
                         done -> "Downloaded · $mb MB"
                         failed -> "Download failed"
+                        d.state == androidx.media3.exoplayer.offline.Download.STATE_QUEUED -> "Waiting to start…"
                         else -> "Downloading ${d.percentDownloaded.toInt().coerceAtLeast(0)}% · $mb MB"
                     }, fontSize = 12.sp, color = if (failed) Pink else if (done) Color(0xFF5EE6A8) else Muted, style = jakarta())
                     if (!done && !failed) {
@@ -1058,6 +1061,7 @@ fun DownloadsScreen(onPlay: (DownloadInfo, String) -> Unit) {
                         LinearProgressIndicator({ (d.percentDownloaded / 100f).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)), color = Violet, trackColor = Glass)
                     }
                 }
+            }
                 Spacer(Modifier.width(8.dp))
                 GlassIcon(R.drawable.ic_close, size = 34.dp) { Downloads.remove(context, d.request.id) }
             }

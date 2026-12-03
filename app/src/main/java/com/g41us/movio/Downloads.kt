@@ -75,7 +75,11 @@ object Downloads {
         val app = context.applicationContext
         val db = StandaloneDatabaseProvider(app)
         cache = SimpleCache(File(app.getExternalFilesDir(null) ?: app.filesDir, "downloads"), NoOpCacheEvictor(), db)
-        val m = DownloadManager(app, db, cache, httpFactory(), io).apply { maxParallelDownloads = 2 }
+        val m = DownloadManager(app, db, cache, httpFactory(), io).apply {
+            maxParallelDownloads = 2
+            // No "needs network" check: some TV boxes on cable never report their connection as working, so downloads sat at 0%.
+            requirements = androidx.media3.exoplayer.scheduler.Requirements(0)
+        }
         // Each stream needs the headers its source expects; remember them per host.
         m.downloadIndex.getDownloads().use { c ->
             while (c.moveToNext()) remember(c.download.request)

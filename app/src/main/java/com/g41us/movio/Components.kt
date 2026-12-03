@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.background
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.border
@@ -237,14 +238,15 @@ fun GhostButton(text: String, icon: Int?, modifier: Modifier = Modifier, onClick
 
 @Composable
 fun Chip(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // Picked: orange. The one the remote is on: white, picked or not, so you always see where you are.
+    var on by remember { mutableStateOf(false) }
     Text(
         label, fontSize = 14.sp, style = jakarta(),
-        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-        color = if (active) Color.White else Soft,
-        modifier = modifier.clip(RoundedCornerShape(50))
-            .background(if (active) Brand else Brush.linearGradient(listOf(Glass, Glass)))
-            .border(1.dp, if (active) Color.Transparent else Edge, RoundedCornerShape(50))
-            .focusGlow(RoundedCornerShape(50))
+        fontWeight = if (active || on) FontWeight.Bold else FontWeight.Medium,
+        color = if (on) Ink else if (active) Color.White else Soft,
+        modifier = modifier.onFocusChanged { on = it.isFocused }.clip(RoundedCornerShape(50))
+            .background(if (on) SolidColor(Color.White) else if (active) Brand else SolidColor(Glass))
+            .border(1.dp, if (active || on) Color.Transparent else Edge, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
     )
