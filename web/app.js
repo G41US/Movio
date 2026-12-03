@@ -1146,10 +1146,18 @@ function closePlayer() {
   savePlayer();
   P.tracks?.forEach((x) => x.blob && URL.revokeObjectURL(x.blob));
   P.hls?.destroy();
+  // Really stop the video: a detached one kept playing and left "Now Playing" on the iPhone's Dynamic Island.
+  if (P.video) { try { P.video.pause(); P.video.removeAttribute("src"); P.video.load(); } catch {} }
+  if ("mediaSession" in navigator) { navigator.mediaSession.metadata = null; try { navigator.mediaSession.playbackState = "none"; } catch {} }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   P = null;
   document.body.classList.remove("playing");
 }
+
+// Leaving the app pauses the film (and so no "Now Playing" on the Dynamic Island), unless it's in picture-in-picture or a Together party.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && P?.video && !P.video.paused && !document.pictureInPictureElement && !P.video.webkitPresentationMode?.includes("picture") && !document.querySelector(".tgbar")) P.video.pause();
+});
 
 function savePlayer() {
   if (!P || !P.video || !(P.video.duration > 0)) return;
@@ -1178,10 +1186,6 @@ async function player(kind, id, s, e) {
     for (let i = 0; i < 40 && P === me && !(me.video && me.video.currentTime > 0.5); i++) await new Promise((r) => setTimeout(r, 1000));
     if (P === me) toast(cinemaNote(c), 6000);
   })();
-  if ("mediaSession" in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: kind === "tv" ? `${t.name} · S${s} E${e}` : t.name, artist: "Movio",
-      artwork: t.poster ? [{ src: img(t.poster, "w342"), sizes: "342x513", type: "image/jpeg" }] : [] });
-  }
   tmdb(`${kind}/${id}`).then((o) => { me.genres = (o.genres || []).map((g) => g.name); me.seasons = o.number_of_seasons || 0; }).catch(() => {});
   if (kind === "tv") tmdb(`tv/${id}/season/${s}`).then((o) => { if (me === P) { me.episodes = o.episodes || []; footer(); } }).catch(() => {});
   // Intro times: Movio's helper (two databases matched) plus TheIntroDB asked directly, in case it was too busy for the helper.
