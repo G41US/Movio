@@ -619,7 +619,8 @@ body.in-setup #tabs, body.in-setup .pfp { display: none; }
 .player.side .tgbar .pill { max-width: 190px; }
 .player.side .tgreacts button { width: 30px; height: 30px; font-size: 16px; }
 @media (max-width: 600px) { .player.side .tgbar .pill { display: inline-flex; } }
-.player.side .tgchat { top: 104px; bottom: 70px; } .player.side .toast { top: 106px; }
+.player.side .tgchat { top: 104px; bottom: 70px; }
+@media (min-width: 900px) and (pointer: fine) { .tgchat, .player .tgchat, .player.side .tgchat { top: auto; height: 46vh; } }  /* laptop: half height, like a phone held sideways */ .player.side .toast { top: 106px; }
 /* "Still in cinemas" note on a film's page. */
 .cinema { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0 2px; padding: 11px 14px; border-radius: 14px; background: rgba(255,176,32,.12); border: 1px solid rgba(255,176,32,.28); color: #ffd27a; font-size: 13px; font-weight: 600; line-height: 1.4; max-width: 520px; }
 .cinema svg { width: 18px; height: 18px; flex: none; fill: currentColor; margin-top: 1px; }

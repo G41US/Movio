@@ -1488,7 +1488,7 @@ class PlayerActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (!tv) GlassIcon(R.drawable.ic_people, size = 38.dp) { partyChatOpen = !partyChatOpen }
+                    GlassIcon(R.drawable.ic_people, size = 38.dp) { partyChatOpen = !partyChatOpen }
                     GlassIcon(R.drawable.ic_settings, size = 38.dp) { partySheet = true }
                 }
             }
@@ -1500,8 +1500,11 @@ class PlayerActivity : ComponentActivity() {
                     Text("$by: $m", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = jakarta(),
                         modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xCC161722)).padding(horizontal = 12.dp, vertical = 7.dp))
                 }
-                if (partyChatOpen && !tv) {
+                if (partyChatOpen) {
                     var msg by remember { mutableStateOf("") }
+                    // TV: land on the box, so OK brings up the on-screen keyboard.
+                    val boxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    LaunchedEffect(Unit) { if (tv) { kotlinx.coroutines.delay(150); runCatching { boxFocus.requestFocus() } } }
                     val sendIt = { if (msg.isNotBlank()) { p.chat(msg.trim()); msg = "" } }
                     // A real Send button too: some keyboards (Samsung in landscape) never fire their own send key.
                     Row(Modifier.imePadding(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1510,7 +1513,7 @@ class PlayerActivity : ComponentActivity() {
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Violet),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { sendIt() }, onDone = { sendIt() }, onGo = { sendIt() }),
-                            modifier = Modifier.width(220.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xE6161722)).padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.width(220.dp).focusRequester(boxFocus).clip(RoundedCornerShape(14.dp)).background(Color(0xE6161722)).padding(horizontal = 12.dp, vertical = 10.dp),
                             decorationBox = { inner -> if (msg.isEmpty()) Text(t("Message…"), color = Muted, fontSize = 14.sp, style = jakarta()); inner() })
                         Box(Modifier.size(40.dp).clip(CircleShape).background(if (msg.isNotBlank()) Color.White else Color(0xE6161722)).clickable { sendIt() }
                             .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {

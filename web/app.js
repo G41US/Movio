@@ -1458,7 +1458,7 @@ function play(url) {
   me.hls?.destroy(); me.hls = null;
   // Laptops: the video's own full-screen button would leave Movio's subtitles behind, so full screen goes through Movio's (F, the chip, or a double-click).
   st.innerHTML = `<video playsinline controls ${touch ? "" : 'controlslist="nofullscreen" disablepictureinpicture'} autoplay preload="auto" x-webkit-airplay="allow"></video><div class="subs"></div>`;
-  setSideways(touch && !localStorage.getItem("upright"));
+  setSideways(touch);  // phones always watch sideways (turned for you if the phone is held upright)
   const v = st.querySelector("video");
   me.video = v;
   if (PARTY) TG.attach(me);
@@ -1739,7 +1739,6 @@ function footer() {
   const tv = P.t.kind === "tv";
   f.innerHTML = `
     <button class="chip" id="fsrc">${esc(P.source || "Source")} ▾</button>
-    ${touch ? `<button class="chip" id="frot">${sideways() ? "Upright" : "Sideways"}</button>` : ""}
     <button class="chip" id="ffull">Full screen</button>
     ${touch ? "" : `<button class="chip" id="fkeys">Keys ?</button>`}
     <button class="chip" id="fsub">${esc(I.f("Subs · {1}", P.sub ? P.sub.label.split(" · ")[0].slice(0, 10) : I.t("Off")))}${P.offset ? ` ${P.offset > 0 ? "+" : ""}${P.offset.toFixed(1)}s` : ""}</button>
@@ -1751,7 +1750,6 @@ function footer() {
   } })));
   f.querySelector("#ffull").onclick = fullScreen;
   f.querySelector("#fkeys") && (f.querySelector("#fkeys").onclick = () => sheet("Keyboard shortcuts", KEYS_HELP.map(([a, b]) => ({ label: `${a}  —  ${b}`, on: false, fn: () => {} }))));
-  f.querySelector("#frot") && (f.querySelector("#frot").onclick = () => { localStorage.setItem("upright", sideways() ? "1" : ""); setSideways(!sideways()); });
   f.querySelector("#fsub").onclick = subsMenu;
   f.querySelector("#feps") && (f.querySelector("#feps").onclick = () => sheet(`Season ${P.s}`, P.episodes.map((e) => ({
     label: `${e.episode_number}. ${e.name}`, on: e.episode_number === P.e, fn: () => location.replace(playHref(P.t, P.s, e.episode_number)),
