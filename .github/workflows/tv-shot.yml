@@ -1,4 +1,4 @@
-name: wz
+name: TV screenshots
 on: workflow_dispatch
 jobs:
   t:
