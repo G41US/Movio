@@ -106,6 +106,18 @@ jobs:
             adb exec-out screencap -p > shots/14_details.png
             adb shell input keyevent BACK; sleep 1
             adb exec-out screencap -p > shots/15_back.png
+            adb shell am start -n com.g41us.movio/.MainActivity; sleep 3
+            adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
+            adb exec-out screencap -p > shots/16_movies.png
+            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; sleep 1
+            adb exec-out screencap -p > shots/17_movies_down.png
+            adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
+            adb exec-out screencap -p > shots/18_settings.png
+            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; sleep 1
+            adb exec-out screencap -p > shots/19_settings_down.png
+            adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
+            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1; sleep 1
+            adb exec-out screencap -p > shots/20_search_chips.png
             adb logcat -d | grep -iE "movio|AndroidRuntime" | tail -150 > shots/log.txt || true
       - uses: actions/upload-artifact@v4
         with:
