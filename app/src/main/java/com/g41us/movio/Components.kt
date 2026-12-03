@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.background
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.border
@@ -457,13 +459,17 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
     val wide = LocalWide.current
     // TV: short enough that the first row shows whole, names and time left included.
     val heroH = if (LocalTv.current) (screenDp().height * .52f).coerceAtLeast(340.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else (screenDp().height * .78f).coerceAtLeast(560.dp)
-    Box(Modifier.fillMaxWidth().height(heroH).clipToBounds()) {
+    Box(Modifier.fillMaxWidth().height(heroH).then(if (LocalTv.current) Modifier else Modifier.clipToBounds())) {
         val pre = LocalPreload.current
         val arts = remember(items) { androidx.compose.runtime.mutableStateMapOf<String, Art>().apply { items.forEach { t -> (pre["art:${t.key}"] as? Art)?.let { put(t.key, it) } } } }
         LaunchedEffect(items) { items.forEach { t -> if (t.key !in arts) arts[t.key] = Tmdb.art(t) } }
         val tvx0 = LocalTv.current
-        AnimatedContent(items[index], transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(700)) }, label = "hero") { t ->
-            Box(Modifier.fillMaxSize()) {
+        // TV: the picture runs the full screen height (not cut at the banner's edge) and melts into the rows below it.
+        val picH = screenDp().height
+        AnimatedContent(items[index], transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(700)) }, label = "hero",
+            modifier = if (tvx0) Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(picH) else Modifier) { t ->
+            Box(Modifier.fillMaxSize().then(if (tvx0) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent { drawContent(); drawRect(Brush.verticalGradient(0f to Color.Black, .45f to Color.Black, .95f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn) } else Modifier)) {
                 val art = arts[t.key]
                 val image = when {
                     wide -> Tmdb.img(t.backdrop ?: art?.image, "w1280")
@@ -479,7 +485,8 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
                     NetImage(Tmdb.img(t.backdrop, "original"), null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = sharp })
                 } else if (image != null) NetImage(image, null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize().kenBurns())
                 if (wide) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink.copy(alpha = .85f), .55f to Color.Transparent)))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = .35f), .3f to Color.Transparent, .62f to Ink.copy(alpha = .55f), 1f to Ink)))
+                if (tvx0) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = .35f), .22f to Color.Transparent, .5f to Ink.copy(alpha = .45f), 1f to Ink.copy(alpha = .6f))))
+                else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = .35f), .3f to Color.Transparent, .62f to Ink.copy(alpha = .55f), 1f to Ink)))
             }
         }
         val t = items[index]
