@@ -253,7 +253,7 @@ const TG = (() => {
     if (!st.classList.contains("tgchat-on")) { c?.remove(); return; }
     if (!c) {
       c = document.createElement("div"); c.className = "tgchat";
-      c.innerHTML = `<div class="tgmsgs"></div><form><input placeholder="${I.t("Message…")}" maxlength="300"></form>`;
+      c.innerHTML = `<div class="tgmsgs"></div><form><input placeholder="${I.t("Message…")}" maxlength="300" enterkeyhint="send"><button type="submit" aria-label="Send"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></form>`;
       c.querySelector("form").onsubmit = (ev) => { ev.preventDefault(); const i = c.querySelector("input"); if (i.value.trim()) send(p, { t: "chat", m: i.value.trim() }); i.value = ""; };
       st.append(c);
       (p.chat || []).forEach((m) => chatLine(c, p, m));

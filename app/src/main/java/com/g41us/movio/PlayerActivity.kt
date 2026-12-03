@@ -1,6 +1,10 @@
 package com.g41us.movio
 
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.key
@@ -1498,13 +1502,21 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (partyChatOpen && !tv) {
                     var msg by remember { mutableStateOf("") }
-                    androidx.compose.foundation.text.BasicTextField(msg, { msg = it.take(300) }, singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp, fontFamily = Jakarta),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Violet),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { if (msg.isNotBlank()) { p.chat(msg.trim()); msg = "" } }),
-                        modifier = Modifier.width(260.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xE6161722)).padding(horizontal = 12.dp, vertical = 10.dp),
-                        decorationBox = { inner -> if (msg.isEmpty()) Text(t("Message…"), color = Muted, fontSize = 14.sp, style = jakarta()); inner() })
+                    val sendIt = { if (msg.isNotBlank()) { p.chat(msg.trim()); msg = "" } }
+                    // A real Send button too: some keyboards (Samsung in landscape) never fire their own send key.
+                    Row(Modifier.imePadding(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.foundation.text.BasicTextField(msg, { msg = it.take(300) }, singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp, fontFamily = Jakarta),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Violet),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { sendIt() }, onDone = { sendIt() }, onGo = { sendIt() }),
+                            modifier = Modifier.width(220.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xE6161722)).padding(horizontal = 12.dp, vertical = 10.dp),
+                            decorationBox = { inner -> if (msg.isEmpty()) Text(t("Message…"), color = Muted, fontSize = 14.sp, style = jakarta()); inner() })
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(if (msg.isNotBlank()) Color.White else Color(0xE6161722)).clickable { sendIt() }
+                            .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_send), null, tint = if (msg.isNotBlank()) Ink else Muted, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
             if (partySheet) androidx.compose.ui.window.Dialog(onDismissRequest = { partySheet = false }) {

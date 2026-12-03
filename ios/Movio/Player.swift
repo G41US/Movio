@@ -1306,9 +1306,18 @@ struct PartyOverlay: View {
                                 .background(Color(red: 0.09, green: 0.09, blue: 0.13).opacity(0.85), in: RoundedRectangle(cornerRadius: 14))
                         }
                         if chatOpen {
-                            TextField(I18n.t("Message…"), text: $msg).font(jakarta(14)).padding(.horizontal, 12).frame(width: 260, height: 40)
-                                .background(Color(red: 0.09, green: 0.09, blue: 0.13).opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
-                                .submitLabel(.send).onSubmit { let t = msg.trimmingCharacters(in: .whitespaces); if !t.isEmpty { p.chat(t) }; msg = "" }
+                            let sendIt = { let t = msg.trimmingCharacters(in: .whitespaces); if !t.isEmpty { p.chat(t) }; msg = "" }
+                            // A real Send button too: the keyboard's send key alone was easy to miss.
+                            HStack(spacing: 8) {
+                                TextField(I18n.t("Message…"), text: $msg).font(jakarta(14)).padding(.horizontal, 12).frame(width: 220, height: 40)
+                                    .background(Color(red: 0.09, green: 0.09, blue: 0.13).opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
+                                    .submitLabel(.send).onSubmit(sendIt)
+                                Button(action: sendIt) {
+                                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(msg.isEmpty ? Color.gray : Color.black)
+                                        .frame(width: 40, height: 40).background(msg.isEmpty ? Color(red: 0.09, green: 0.09, blue: 0.13).opacity(0.92) : .white, in: Circle())
+                                }.accessibilityLabel("Send")
+                            }
                         }
                     }
                     Spacer()
