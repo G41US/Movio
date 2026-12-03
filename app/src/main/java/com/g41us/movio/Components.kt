@@ -446,7 +446,7 @@ fun RemoveDialog(name: String, onDismiss: () -> Unit, onRemove: () -> Unit) {
 val LocalCovered = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
-fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit, onOpen: (Title) -> Unit, onToggle: (Title) -> Unit) {
+fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit, onOpen: (Title) -> Unit, onToggle: (Title) -> Unit, soft: () -> Boolean = { false }) {
     if (items.isEmpty()) return
     var index by remember(items) { mutableIntStateOf(0) }
     // Holds still while the remote is on its buttons, so Play plays what you're looking at.
@@ -461,6 +461,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
         val pre = LocalPreload.current
         val arts = remember(items) { androidx.compose.runtime.mutableStateMapOf<String, Art>().apply { items.forEach { t -> (pre["art:${t.key}"] as? Art)?.let { put(t.key, it) } } } }
         LaunchedEffect(items) { items.forEach { t -> if (t.key !in arts) arts[t.key] = Tmdb.art(t) } }
+        val tvx0 = LocalTv.current
         AnimatedContent(items[index], transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(700)) }, label = "hero") { t ->
             Box(Modifier.fillMaxSize()) {
                 val art = arts[t.key]
@@ -469,7 +470,14 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
                     art == null -> null
                     else -> Tmdb.img(art.image, if (art.wide) "w1280" else "w780")
                 }
-                if (image != null) NetImage(image, null, contentScale = ContentScale.Crop, alignment = if (wide) androidx.compose.ui.BiasAlignment(0f, -0.75f) else Alignment.Center, modifier = Modifier.fillMaxSize().kenBurns())  // wide: keep the top of the picture (faces), the bottom goes under the fade
+                val align = if (wide) androidx.compose.ui.BiasAlignment(0f, -0.75f) else Alignment.Center  // wide: keep the top of the picture (faces), the bottom goes under the fade
+                if (tvx0 && t.backdrop != null) {
+                    // TV: full-size picture, sharp while you're on the banner; scroll down and it eases to a soft copy
+                    // (a small picture stretched, cheap, instead of a live blur).
+                    val sharp by androidx.compose.animation.core.animateFloatAsState(if (soft()) 0f else 1f, tween(350), label = "sharp")
+                    NetImage(Tmdb.img(t.backdrop, "w300"), null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize())
+                    NetImage(Tmdb.img(t.backdrop, "original"), null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = sharp })
+                } else if (image != null) NetImage(image, null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize().kenBurns())
                 if (wide) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink.copy(alpha = .85f), .55f to Color.Transparent)))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = .35f), .3f to Color.Transparent, .62f to Ink.copy(alpha = .55f), 1f to Ink)))
             }

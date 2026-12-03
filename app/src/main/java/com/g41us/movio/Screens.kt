@@ -133,6 +133,8 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
     // Get the titles you're most likely to play ready ahead of time.
     LaunchedEffect(Unit) { store.continueWatching.take(3).forEach { Prefetch.title(it.title, it.season, it.episode) } }
     val tv1 = rememberScrollState()
+    // Past the banner: its picture goes soft. Only flips once, not on every scrolled pixel.
+    val scrolledDown by remember { androidx.compose.runtime.derivedStateOf { tv1.value > 60 } }
     // Home: the page takes its colour from the top film (a soft, blurred copy of its picture behind everything).
     val amb = if (kind == null) (state as? Load.Done)?.value?.let { rows -> (rows.firstOrNull { it.name.startsWith("Trending") } ?: rows.firstOrNull())?.items?.firstOrNull { it.backdrop != null }?.backdrop } else null
     if (amb != null) Box(Modifier.fillMaxSize()) {
@@ -158,6 +160,7 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
                     Hero(
                         (rows.firstOrNull { it.name.startsWith("Trending") } ?: rows.firstOrNull())?.items?.filter { it.overview.isNotBlank() }?.take(6) ?: emptyList(),
                         saved = { store.inList(it) }, onPlay = onPlay, onOpen = onOpen, onToggle = { store.toggle(it) },
+                        soft = { scrolledDown },
                     )
                 }
                 if (kind != null) item(key = "genres") {
