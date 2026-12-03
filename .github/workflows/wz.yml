@@ -1,0 +1,11 @@
+name: wz
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          K: ${{ secrets.WYZIE_API_KEY }}
+        run: |
+          echo "keylen ${#K}"
+          curl -s -w "\nHTTP %{http_code}\n" "https://sub.wyzie.io/search?id=1399&season=1&episode=1&language=en&key=$K" | head -c 400
