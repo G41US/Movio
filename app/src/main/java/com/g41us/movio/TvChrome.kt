@@ -50,7 +50,7 @@ private class RailItem(val label: String, val icon: Int, val active: Boolean, va
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit, onSettings: () -> Unit, open: Boolean, onOpen: (Boolean) -> Unit, onRight: () -> Unit) {
-    val w by animateDpAsState(if (open) 270.dp else TvRailWidth, tween(280), label = "rail")
+    val w by animateDpAsState(if (open) 270.dp else TvRailWidth, tween(200), label = "rail")
     val items = listOf(
         RailItem("Home", R.drawable.ic_home, top == null && tab == Tab.HOME) { onTab(Tab.HOME) },
         RailItem("Search", R.drawable.ic_search, top == null && tab == Tab.SEARCH) { onTab(Tab.SEARCH) },
@@ -69,7 +69,7 @@ fun TvRail(tab: Tab, top: Screen?, onTab: (Tab) -> Unit, onDownloads: () -> Unit
     val picked: (RailItem) -> Unit = { item -> item.onClick(); scope.launch { kotlinx.coroutines.delay(200); onRight(); kotlinx.coroutines.delay(250); onRight() } }
     // 0 = folded pill, 1 = open menu; everything below eases between the two.
     val k by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f,
-        tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "menu") // no spring: overshoot would make paddings negative
+        tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "menu") // no spring: overshoot would make paddings negative
     Box(
         Modifier.fillMaxHeight().width(w)
             // Open: the dark wash that fades into the page. Folded: nothing (the pill carries itself).
@@ -128,7 +128,8 @@ private fun RailButton(item: RailItem, open: Boolean, k: Float, onPick: () -> Un
             val lit = !open && (focused || item.active)
             val tint = when { lit -> Ink; focused || item.active -> Color.White; else -> Color.White.copy(alpha = .55f) }
             Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(20.dp + 4.dp * k))
-            if (k > .05f) {
+            // Always there (just see-through while folded): building the labels mid-animation is what stuttered.
+            run {
                 Spacer(Modifier.width(16.dp * k))
                 Text(item.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (focused || item.active) Color.White else Soft,
                     style = jakarta(), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,

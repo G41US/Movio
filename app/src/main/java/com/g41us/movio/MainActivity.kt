@@ -11,6 +11,12 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -244,7 +250,32 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
             // ▶ from the menu returns to whatever you were on in the page.
             Box(Modifier.fillMaxSize().then(if (isTv) Modifier.tvPage(pageFocus) else Modifier)) {
             CompositionLocalProvider(LocalTopBar provides if (isTv) ({ TvHeader() }) else null) {
-            AnimatedContent(top ?: tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "screen") { s ->
+            // The tab's page stays alive under anything opened on top of it, so Back is instant
+            // (no rebuilding the whole home screen) and lands on the card you were on.
+            val baseFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            Box(Modifier.fillMaxSize()
+                .then(if (top != null) Modifier.graphicsLayer { alpha = 0f } else Modifier)
+                .focusRequester(baseFocus).focusRestorer()
+                // Hidden under a page: the remote can't wander into it.
+                .focusProperties { @Suppress("DEPRECATION") enter = { if (top != null) androidx.compose.ui.focus.FocusRequester.Cancel else androidx.compose.ui.focus.FocusRequester.Default } }
+                .focusGroup()) {
+            AnimatedContent(tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tab") { s ->
+                when (s) {
+                    Tab.HOME -> FeedScreen(null, store, ::open, ::play, onPlatform = { stack.add(Screen.Platform(it)) }) { stack.add(Screen.Downloads) }
+                    Tab.MOVIES -> FeedScreen(Kind.MOVIE, store, ::open, ::play) { stack.add(Screen.Downloads) }
+                    Tab.TV -> FeedScreen(Kind.TV, store, ::open, ::play) { stack.add(Screen.Downloads) }
+                    Tab.TOGETHER -> TogetherScreen { t, s, e, room -> PlayerActivity.start(context, t, s, e, party = room) }
+                    Tab.LIVE -> LiveScreen()
+                    Tab.SEARCH -> SearchScreen(::open)
+                    Tab.LIST -> MyListScreen(store, ::open) { stack.add(Screen.Downloads) }
+                    else -> {}
+                }
+            }
+            }
+            LaunchedEffect(top == null) { if (top == null && isTv) { kotlinx.coroutines.delay(60); runCatching { baseFocus.requestFocus() } } }
+            AnimatedContent(top, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "screen") { s ->
+                // Opaque and catches touches, so nothing reaches the page kept alive underneath.
+                if (s != null) Box(Modifier.fillMaxSize().background(Ink).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                 when (s) {
                     is Screen.Details -> DetailsScreen(s.title, store, ::open, { p -> stack.add(Screen.People(p)) }, ::trailer) { t, se, ep -> PlayerActivity.start(context, t, se, ep) }
                     is Screen.People -> PersonScreen(s.person, ::open)
@@ -263,14 +294,8 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
                         WebStorage.getInstance().deleteAllData()
                         Toast.makeText(context, t("Cache cleared"), Toast.LENGTH_SHORT).show()
                     }
-                    Tab.HOME -> FeedScreen(null, store, ::open, ::play, onPlatform = { stack.add(Screen.Platform(it)) }) { stack.add(Screen.Downloads) }
-                    Tab.MOVIES -> FeedScreen(Kind.MOVIE, store, ::open, ::play) { stack.add(Screen.Downloads) }
-                    Tab.TV -> FeedScreen(Kind.TV, store, ::open, ::play) { stack.add(Screen.Downloads) }
-                    Tab.TOGETHER -> TogetherScreen { t, s, e, room -> PlayerActivity.start(context, t, s, e, party = room) }
-                    Tab.LIVE -> LiveScreen()
-                    Tab.SEARCH -> SearchScreen(::open)
-                    Tab.LIST -> MyListScreen(store, ::open) { stack.add(Screen.Downloads) }
                     else -> {}
+                }
                 }
             }
             }
