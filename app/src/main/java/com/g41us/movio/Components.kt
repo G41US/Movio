@@ -456,7 +456,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
     LaunchedEffect(items, paused, covered) { while (items.size > 1 && !paused && !covered) { delay(7000); index = (index + 1) % items.size } }
     val wide = LocalWide.current
     // TV: short enough that the first row shows whole, names and time left included.
-    val heroH = if (LocalTv.current) (screenDp().height * .78f).coerceAtLeast(420.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else (screenDp().height * .78f).coerceAtLeast(560.dp)
+    val heroH = if (LocalTv.current) (screenDp().height * .6f).coerceAtLeast(400.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else (screenDp().height * .78f).coerceAtLeast(560.dp)
     Box(Modifier.fillMaxWidth().height(heroH).clipToBounds()) {
         val pre = LocalPreload.current
         val arts = remember(items) { androidx.compose.runtime.mutableStateMapOf<String, Art>().apply { items.forEach { t -> (pre["art:${t.key}"] as? Art)?.let { put(t.key, it) } } } }
@@ -481,14 +481,14 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
             val logo = arts[t.key]?.logo
             val tvx = LocalTv.current
             if (logo != null) NetImage(Tmdb.img(logo, "w500"), t.name, contentScale = ContentScale.Fit, alignment = if (wide) Alignment.BottomStart else Alignment.BottomCenter,
-                modifier = if (tvx) Modifier.width(380.dp).height(118.dp) else if (wide) Modifier.width(260.dp).height(84.dp) else Modifier.width(290.dp).height(96.dp))
+                modifier = if (tvx) Modifier.width(320.dp).height(90.dp) else if (wide) Modifier.width(260.dp).height(84.dp) else Modifier.width(290.dp).height(96.dp))
             else Text(t.name, fontSize = if (wide) 40.sp else 34.sp, lineHeight = if (wide) 44.sp else 38.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, color = Color.White,
                 style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = if (wide) null else androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Meta(t)
             if (t.overview.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(t.overview, fontSize = 14.sp, lineHeight = 20.sp, color = if (tvx) Soft.copy(alpha = .8f) else Soft, style = jakarta(), maxLines = if (wide) 3 else 2, overflow = TextOverflow.Ellipsis,
+                Text(t.overview, fontSize = 14.sp, lineHeight = 20.sp, color = if (tvx) Soft.copy(alpha = .8f) else Soft, style = jakarta(), maxLines = if (tvx) 2 else if (wide) 3 else 2, overflow = TextOverflow.Ellipsis,
                     textAlign = if (wide) null else androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(Modifier.height(18.dp))
