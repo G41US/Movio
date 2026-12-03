@@ -455,7 +455,8 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
     val covered = LocalCovered.current
     LaunchedEffect(items, paused, covered) { while (items.size > 1 && !paused && !covered) { delay(7000); index = (index + 1) % items.size } }
     val wide = LocalWide.current
-    val heroH = if (LocalTv.current) (screenDp().height * .86f).coerceAtLeast(420.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else (screenDp().height * .78f).coerceAtLeast(560.dp)
+    // TV: short enough that the first row shows whole, names and time left included.
+    val heroH = if (LocalTv.current) (screenDp().height * .78f).coerceAtLeast(420.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else (screenDp().height * .78f).coerceAtLeast(560.dp)
     Box(Modifier.fillMaxWidth().height(heroH).clipToBounds()) {
         val pre = LocalPreload.current
         val arts = remember(items) { androidx.compose.runtime.mutableStateMapOf<String, Art>().apply { items.forEach { t -> (pre["art:${t.key}"] as? Art)?.let { put(t.key, it) } } } }
