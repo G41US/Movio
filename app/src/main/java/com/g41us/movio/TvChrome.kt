@@ -200,7 +200,7 @@ fun TvLogo() {
     // At the top of a page the picture shows in full.
     val scrolled = TvScroll.target?.canScrollBackward == true
     androidx.compose.animation.AnimatedVisibility(scrolled, enter = androidx.compose.animation.fadeIn(tween(200)), exit = androidx.compose.animation.fadeOut(tween(200))) {
-        Box(Modifier.fillMaxWidth().height(92.dp).background(Brush.verticalGradient(0f to Ink, .62f to Ink.copy(alpha = .9f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(0f to Ink.copy(alpha = .9f), .35f to Ink.copy(alpha = .6f), .7f to Ink.copy(alpha = .2f), 1f to Color.Transparent)))  // a long, soft fade: no visible edge
     }
     Box(Modifier.padding(start = 20.dp, top = 20.dp)) { Logo(size = 20, anchor = true) }
 }
