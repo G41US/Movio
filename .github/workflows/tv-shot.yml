@@ -107,16 +107,12 @@ jobs:
             adb shell input keyevent BACK; sleep 1
             adb exec-out screencap -p > shots/15_back.png
             adb shell am start -n com.g41us.movio/.MainActivity; sleep 3
-            adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
-            adb exec-out screencap -p > shots/16_movies.png
-            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; sleep 1
-            adb exec-out screencap -p > shots/17_movies_down.png
-            adb shell input keyevent BACK; sleep 2; adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
+            for i in $(seq 4); do adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.6; done; for i in $(seq 9); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.6; done; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
             adb exec-out screencap -p > shots/18_settings.png
-            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; sleep 1
+            for i in $(seq 2); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.6; done; sleep 1
             adb exec-out screencap -p > shots/19_settings_down.png
-            adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
-            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1; sleep 1
+            for i in $(seq 4); do adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.6; done; for i in $(seq 9); do adb shell input keyevent KEYCODE_DPAD_UP; sleep 0.6; done; for i in $(seq 1); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.6; done; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3
+            for i in $(seq 2); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.6; done; for i in $(seq 1); do adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 0.6; done; sleep 1
             adb exec-out screencap -p > shots/20_search_chips.png
             adb logcat -d | grep -iE "movio|AndroidRuntime" | tail -150 > shots/log.txt || true
       - uses: actions/upload-artifact@v4
