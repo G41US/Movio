@@ -511,7 +511,7 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
                 val t = d.title
                 item(key = "actions") {
                     val wide = LocalWide.current
-                    Column(Modifier.padding(start = Gutter, end = GutterEnd).padding(top = 18.dp).then(if (wide) Modifier.widthIn(max = 720.dp) else Modifier)) {
+                    Column(Modifier.padding(start = Gutter, end = GutterEnd).padding(top = 18.dp).then(if (wide) Modifier.widthIn(max = if (LocalTv.current) 1100.dp else 720.dp) else Modifier)) {  // TV: room for every button, no cut-off
                         val label = when {
                             t.kind == Kind.TV && last != null -> "Resume S${last.season} E${last.episode}"
                             t.kind == Kind.TV -> "Play S1 E1"

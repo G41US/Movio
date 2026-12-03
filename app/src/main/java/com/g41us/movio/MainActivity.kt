@@ -255,10 +255,7 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
             val baseFocus = remember { androidx.compose.ui.focus.FocusRequester() }
             Box(Modifier.fillMaxSize()
                 .then(if (top != null) Modifier.graphicsLayer { alpha = 0f } else Modifier)
-                .focusRequester(baseFocus).focusRestorer()
-                // Hidden under a page: the remote can't wander into it.
-                .focusProperties { @Suppress("DEPRECATION") enter = { if (top != null) androidx.compose.ui.focus.FocusRequester.Cancel else androidx.compose.ui.focus.FocusRequester.Default } }
-                .focusGroup()) {
+                .coveredPage(baseFocus, covered = top != null)) {
             AnimatedContent(tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tab") { s ->
                 when (s) {
                     Tab.HOME -> FeedScreen(null, store, ::open, ::play, onPlatform = { stack.add(Screen.Platform(it)) }) { stack.add(Screen.Downloads) }

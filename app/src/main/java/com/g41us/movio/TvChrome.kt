@@ -172,6 +172,13 @@ private fun Profile(open: Boolean, onClick: () -> Unit) {
 fun Modifier.tvPage(r: androidx.compose.ui.focus.FocusRequester): Modifier =
     this.focusRequester(r).focusRestorer().focusGroup()
 
+/** A page kept alive under another one: comes back focused where you left it, and can't be reached while covered. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.coveredPage(r: androidx.compose.ui.focus.FocusRequester, covered: Boolean): Modifier =
+    this.focusRequester(r).focusRestorer()
+        .focusProperties { @Suppress("DEPRECATION") enter = { if (covered) androidx.compose.ui.focus.FocusRequester.Cancel else androidx.compose.ui.focus.FocusRequester.Default } }
+        .focusGroup()
+
 /**
  * TV rows: pictures fade away as they slide toward the menu, so nothing sits hard against the icons.
  * Drawn as a dark wash over the edge (one cheap rectangle) rather than an off-screen mask, so scrolling stays smooth.

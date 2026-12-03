@@ -99,6 +99,13 @@ jobs:
             adb exec-out screencap -p > shots/11_right.png
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 2
             adb exec-out screencap -p > shots/12_ok.png
+            adb shell input keyevent BACK; sleep 1
+            adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 2
+            adb exec-out screencap -p > shots/13_onposter.png
+            adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 4
+            adb exec-out screencap -p > shots/14_details.png
+            adb shell input keyevent BACK; sleep 1
+            adb exec-out screencap -p > shots/15_back.png
             adb logcat -d | grep -iE "movio|AndroidRuntime" | tail -150 > shots/log.txt || true
       - uses: actions/upload-artifact@v4
         with:
