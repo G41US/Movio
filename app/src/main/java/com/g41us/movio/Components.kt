@@ -440,13 +440,18 @@ fun RemoveDialog(name: String, onDismiss: () -> Unit, onRemove: () -> Unit) {
 
 // ---------- Hero ----------
 
+/** True while another page sits on top of this one (TV keeps the tab's page alive underneath). */
+val LocalCovered = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit, onOpen: (Title) -> Unit, onToggle: (Title) -> Unit) {
     if (items.isEmpty()) return
     var index by remember(items) { mutableIntStateOf(0) }
     // Holds still while the remote is on its buttons, so Play plays what you're looking at.
     var paused by remember { mutableStateOf(false) }
-    LaunchedEffect(items, paused) { while (items.size > 1 && !paused) { delay(7000); index = (index + 1) % items.size } }
+    // Also still while another page covers home (it stays alive underneath): no hidden work slowing that page down.
+    val covered = LocalCovered.current
+    LaunchedEffect(items, paused, covered) { while (items.size > 1 && !paused && !covered) { delay(7000); index = (index + 1) % items.size } }
     val wide = LocalWide.current
     val heroH = if (LocalTv.current) (screenDp().height * .86f).coerceAtLeast(420.dp) else if (wide) (screenDp().height * .72f).coerceAtLeast(380.dp) else (screenDp().height * .78f).coerceAtLeast(560.dp)
     Box(Modifier.fillMaxWidth().height(heroH).clipToBounds()) {
@@ -491,12 +496,9 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
             Spacer(Modifier.height(16.dp))
             // TV: slim bars that fill up until the next film shows. Phone: dots.
             if (tvx) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                // Plain bars, the current one lit: a bar filling up every frame kept the whole home screen redrawing and made TV boxes lag.
                 items.indices.forEach { i ->
-                    val fill = remember(index, paused) { androidx.compose.animation.core.Animatable(0f) }
-                    LaunchedEffect(index, paused) { if (i == index && !paused) fill.animateTo(1f, tween(7000, easing = androidx.compose.animation.core.LinearEasing)) }
-                    Box(Modifier.width(30.dp).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i < index) .75f else .22f))) {
-                        if (i == index) Box(Modifier.fillMaxWidth(if (paused) 1f else fill.value).fillMaxHeight().background(Color.White))
-                    }
+                    Box(Modifier.width(30.dp).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == index) 1f else if (i < index) .6f else .22f)))
                 }
             } else Row(Modifier.fillMaxWidth(), horizontalArrangement = if (wide) Arrangement.Start else Arrangement.Center) {
                 items.indices.forEach { i ->

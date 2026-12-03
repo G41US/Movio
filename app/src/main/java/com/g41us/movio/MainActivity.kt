@@ -256,6 +256,7 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
             Box(Modifier.fillMaxSize()
                 .then(if (top != null) Modifier.graphicsLayer { alpha = 0f } else Modifier)
                 .coveredPage(baseFocus, covered = top != null)) {
+            CompositionLocalProvider(LocalCovered provides (top != null)) {
             AnimatedContent(tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tab") { s ->
                 when (s) {
                     Tab.HOME -> FeedScreen(null, store, ::open, ::play, onPlatform = { stack.add(Screen.Platform(it)) }) { stack.add(Screen.Downloads) }
@@ -267,6 +268,7 @@ fun App(openRequest: androidx.compose.runtime.MutableState<Title?>) {
                     Tab.LIST -> MyListScreen(store, ::open) { stack.add(Screen.Downloads) }
                     else -> {}
                 }
+            }
             }
             }
             LaunchedEffect(top == null) { if (top == null && isTv) { kotlinx.coroutines.delay(60); runCatching { baseFocus.requestFocus() } } }

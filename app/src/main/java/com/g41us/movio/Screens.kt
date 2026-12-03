@@ -572,7 +572,7 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
                             SeasonPicker(d.seasons, season) { season = it }
                             // While the season is downloading the same button stops it.
                             var seasonBusy by remember(season) { mutableStateOf(false) }
-                            LaunchedEffect(season) { while (true) { seasonBusy = Downloads.seasonBusy(ctx, t, season); kotlinx.coroutines.delay(1500) } }
+                            LaunchedEffect(season) { while (true) { seasonBusy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Downloads.seasonBusy(ctx, t, season) }; kotlinx.coroutines.delay(2000) } }
                             DownloadPill(if (seasonBusy) t("Stop downloading") else tf("Download season {1}", season), if (seasonBusy) R.drawable.ic_close else R.drawable.ic_download) {
                                 val eps = d.seasons.firstOrNull { it.number == season }?.episodeCount ?: 0
                                 val n = season
@@ -715,12 +715,15 @@ fun dlState(t: Title, season: Int, episode: Int): DL {
     LaunchedEffect(t.key, season, episode) {
         while (true) {
             val id = Downloads.idFor(t, season, episode)
-            st = when (Downloads.find(ctx, id)?.state) {
-                androidx.media3.exoplayer.offline.Download.STATE_COMPLETED -> DL.DONE
-                null, androidx.media3.exoplayer.offline.Download.STATE_FAILED, androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> if (Downloads.busy(ctx, id)) DL.RUNNING else DL.NONE
-                else -> DL.RUNNING
+            // Off the main thread: each episode row asks the downloads database, and doing it on the UI thread made scrolling stutter.
+            st = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                when (Downloads.find(ctx, id)?.state) {
+                    androidx.media3.exoplayer.offline.Download.STATE_COMPLETED -> DL.DONE
+                    null, androidx.media3.exoplayer.offline.Download.STATE_FAILED, androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> if (Downloads.busy(ctx, id)) DL.RUNNING else DL.NONE
+                    else -> DL.RUNNING
+                }
             }
-            kotlinx.coroutines.delay(1000)
+            kotlinx.coroutines.delay(2000)
         }
     }
     return st
@@ -1025,7 +1028,7 @@ fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier = this.then(
 fun DownloadsScreen(onPlay: (DownloadInfo, String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var items by remember { mutableStateOf(Downloads.all(context)) }
-    LaunchedEffect(Unit) { while (true) { items = Downloads.all(context); delay(1000) } }
+    LaunchedEffect(Unit) { while (true) { items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Downloads.all(context) }; delay(1000) } }
     val tv7 = rememberScrollState()
     ScrollList(tv7, PaddingValues(start = Gutter, end = GutterEnd, top = barSpace(), bottom = dockSpace()), narrow = true) {
         if (items.isEmpty()) item { Message("No downloads yet", "Save a movie or episode from the player to watch it offline.") }
