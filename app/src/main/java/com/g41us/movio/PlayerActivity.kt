@@ -853,6 +853,8 @@ class PlayerActivity : ComponentActivity() {
         }, 16_000)
     }
 
+    /** Subtitles built into the stream that's loaded (ones found later need a reload to show up). */
+    private var loadedSubs = emptySet<String?>()
     private fun play(s: Stream) {
         // Everything the page itself sent for this stream (cookies travel through the shared cookie jar).
         val headers = s.headers.filterKeys { k -> k.lowercase() !in setOf("range", "host", "content-length", "accept-encoding", "connection", "cookie") }.toMutableMap()
@@ -885,6 +887,7 @@ class PlayerActivity : ComponentActivity() {
                 .setLanguage(t.lang.takeIf { it != "und" }).setLabel(t.label)
                 .build()
         }
+        loadedSubs = subs.map { it.id }.toSet()
         val item = MediaItem.Builder().setUri(s.url)
             .setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null)
             .setSubtitleConfigurations(subs)
@@ -948,6 +951,10 @@ class PlayerActivity : ComponentActivity() {
         if (offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
         if (offlineId == null) saveLink(s)
         reconnects = 0
+        // Subtitles that arrived while the stream was still starting (slow finders like Amber) weren't in it: reload in place.
+        if (offlineId == null && subtitleTracks.any { it.url !in loadedSubs }) main.postDelayed({
+            if (phase == Phase.NATIVE && trying == s) { val pos = exo.currentPosition; val was = exo.playWhenReady; play(s); exo.seekTo(pos); exo.playWhenReady = was }
+        }, 800)
         controlsVisible = true
         placeSubtitles()
         webView.stopLoading()
