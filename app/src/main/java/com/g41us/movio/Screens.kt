@@ -1032,6 +1032,15 @@ fun DownloadsScreen(onPlay: (DownloadInfo, String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var items by remember { mutableStateOf(Downloads.all(context)) }
     LaunchedEffect(Unit) { while (true) { items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Downloads.all(context) }; delay(1000) } }
+    // After cancelling one, the remote moves to the next ✕ (or the one above), so you can keep cancelling.
+    val xFocus = remember { mutableMapOf<String, androidx.compose.ui.focus.FocusRequester>() }
+    var focusAt by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(focusAt, items) {
+        val i = focusAt ?: return@LaunchedEffect
+        val target = items.getOrNull(i.coerceAtMost(items.lastIndex))?.request?.id ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(50)
+        if (runCatching { xFocus[target]?.requestFocus() }.isSuccess) focusAt = null
+    }
     val tv7 = rememberScrollState()
     ScrollList(tv7, PaddingValues(start = Gutter, end = GutterEnd, top = barSpace(), bottom = dockSpace()), narrow = true) {
         if (items.isEmpty()) item { Message("No downloads yet", "Save a movie or episode from the player to watch it offline.") }
@@ -1066,7 +1075,14 @@ fun DownloadsScreen(onPlay: (DownloadInfo, String) -> Unit) {
                 }
             }
                 Spacer(Modifier.width(8.dp))
-                GlassIcon(R.drawable.ic_close, size = 34.dp) { Downloads.remove(context, d.request.id) }
+                val id = d.request.id
+                Box(Modifier.focusRequester(xFocus.getOrPut(id) { androidx.compose.ui.focus.FocusRequester() })) {
+                    GlassIcon(R.drawable.ic_close, size = 34.dp) {
+                        focusAt = items.indexOfFirst { it.request.id == id }
+                        items = items.filter { it.request.id != id }   // gone at once, not after the next refresh
+                        Downloads.remove(context, id)
+                    }
+                }
             }
         }
     }

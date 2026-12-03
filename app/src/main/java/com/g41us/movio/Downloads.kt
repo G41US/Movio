@@ -75,7 +75,9 @@ object Downloads {
         val app = context.applicationContext
         val db = StandaloneDatabaseProvider(app)
         cache = SimpleCache(File(app.getExternalFilesDir(null) ?: app.filesDir, "downloads"), NoOpCacheEvictor(), db)
-        val m = DownloadManager(app, db, cache, httpFactory(), io).apply {
+        // Downloads get their own threads. Sharing the one-thread `io` made an HLS download wait on its own segment
+        // jobs queued behind it on that same thread, so every download sat "waiting" forever.
+        val m = DownloadManager(app, db, cache, httpFactory(), Executors.newFixedThreadPool(4)).apply {
             maxParallelDownloads = 2
             // No "needs network" check: some TV boxes on cable never report their connection as working, so downloads sat at 0%.
             requirements = androidx.media3.exoplayer.scheduler.Requirements(0)
@@ -109,7 +111,7 @@ object Downloads {
     fun all(context: Context): List<Download> {
         val m = manager(context)
         val out = mutableListOf<Download>()
-        m.downloadIndex.getDownloads().use { c -> while (c.moveToNext()) out.add(c.download) }
+        m.downloadIndex.getDownloads().use { c -> while (c.moveToNext()) c.download.takeIf { it.state != Download.STATE_REMOVING }?.let(out::add) }
         return out.sortedByDescending { it.startTimeMs }
     }
 
