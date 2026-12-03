@@ -485,7 +485,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
             }
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton("Play", R.drawable.ic_play_fill, if (wide) Modifier.widthIn(min = 200.dp).tvFirstFocus("hero") else Modifier.widthIn(min = 140.dp)) { onPlay(t) }
+                PrimaryButton("Play", R.drawable.ic_play_fill, if (wide) Modifier.widthIn(min = 200.dp).tvFirstFocus("hero", once = true) else Modifier.widthIn(min = 140.dp)) { onPlay(t) }
                 PillPair(if (saved(t)) R.drawable.ic_check else R.drawable.ic_plus, { onToggle(t) }, R.drawable.ic_info, { onOpen(t) })
             }
             Spacer(Modifier.height(16.dp))

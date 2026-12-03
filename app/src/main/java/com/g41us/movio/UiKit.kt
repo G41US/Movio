@@ -187,10 +187,16 @@ fun screenDp(): androidx.compose.ui.unit.DpSize {
 val LocalTopBar = compositionLocalOf<(@androidx.compose.runtime.Composable () -> Unit)?> { null }
 
 /** On TV, puts the remote on this element when the page opens so there's always a starting point. */
-fun Modifier.tvFirstFocus(key: Any?): Modifier = composed {
+private val firstFocused = mutableSetOf<Any?>()
+
+fun Modifier.tvFirstFocus(key: Any?, once: Boolean = false): Modifier = composed {
     if (!LocalTv.current) return@composed this
     val r = remember { androidx.compose.ui.focus.FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(key) { kotlinx.coroutines.delay(120); runCatching { r.requestFocus() } }
+    androidx.compose.runtime.LaunchedEffect(key) {
+        // once: only the first time ever (the home slideshow rebuilds this button on every slide and kept pulling the remote back to Play).
+        if (once && !firstFocused.add(key)) return@LaunchedEffect
+        kotlinx.coroutines.delay(120); runCatching { r.requestFocus() }
+    }
     this.focusRequester(r)
 }
 

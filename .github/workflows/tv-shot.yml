@@ -100,7 +100,7 @@ jobs:
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 2
             adb exec-out screencap -p > shots/12_ok.png
             adb shell input keyevent BACK; sleep 1
-            adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 2
+            adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 2
             adb exec-out screencap -p > shots/13_onposter.png
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 4
             adb exec-out screencap -p > shots/14_details.png
