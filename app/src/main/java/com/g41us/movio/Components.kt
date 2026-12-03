@@ -468,8 +468,7 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
         val picH = screenDp().height
         AnimatedContent(items[index], transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(700)) }, label = "hero",
             modifier = if (tvx0) Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(picH) else Modifier) { t ->
-            Box(Modifier.fillMaxSize().then(if (tvx0) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                .drawWithContent { drawContent(); drawRect(Brush.verticalGradient(0f to Color.Black, .45f to Color.Black, .95f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn) } else Modifier)) {
+            Box(Modifier.fillMaxSize()) {
                 val art = arts[t.key]
                 val image = when {
                     wide -> Tmdb.img(t.backdrop ?: art?.image, "w1280")
@@ -482,10 +481,11 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
                     // (a small picture stretched, cheap, instead of a live blur).
                     val sharp by androidx.compose.animation.core.animateFloatAsState(if (soft()) 0f else 1f, tween(350), label = "sharp")
                     NetImage(Tmdb.img(t.backdrop, "w300"), null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize())
-                    NetImage(Tmdb.img(t.backdrop, "original"), null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = sharp })
+                    NetImage(Tmdb.img(t.backdrop, "w1280"), null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = sharp })
                 } else if (image != null) NetImage(image, null, contentScale = ContentScale.Crop, alignment = align, modifier = Modifier.fillMaxSize().kenBurns())
                 if (wide) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink.copy(alpha = .85f), .55f to Color.Transparent)))
-                if (tvx0) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = .35f), .22f to Color.Transparent, .5f to Ink.copy(alpha = .45f), 1f to Ink.copy(alpha = .6f))))
+                // Fades to the page colour itself (no extra layer to blend: cheap on TV boxes).
+                if (tvx0) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = .35f), .22f to Color.Transparent, .45f to Ink.copy(alpha = .4f), .92f to Ink)))
                 else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = .35f), .3f to Color.Transparent, .62f to Ink.copy(alpha = .55f), 1f to Ink)))
             }
         }
@@ -503,7 +503,8 @@ fun Hero(items: List<Title>, saved: (Title) -> Boolean, onPlay: (Title) -> Unit,
             Meta(t)
             if (t.overview.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(t.overview, fontSize = 14.sp, lineHeight = 20.sp, color = if (tvx) Soft.copy(alpha = .8f) else Soft, style = jakarta(), maxLines = if (tvx) 2 else if (wide) 3 else 2, overflow = TextOverflow.Ellipsis,
+                Text(t.overview, fontSize = if (tvx) 15.sp else 14.sp, lineHeight = if (tvx) 21.sp else 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = .92f),
+                    style = jakarta().copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), blurRadius = 8f)), maxLines = if (tvx) 2 else if (wide) 3 else 2, overflow = TextOverflow.Ellipsis,
                     textAlign = if (wide) null else androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(Modifier.height(18.dp))
