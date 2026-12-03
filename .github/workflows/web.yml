@@ -38,7 +38,7 @@ jobs:
           cd worker
           npx --yes wrangler@3 deploy 2>&1 | tee out.txt
           printf '%s' "$TMDB_API_KEY" | npx --yes wrangler@3 secret put TMDB_KEY
-          printf '%s' "$WYZIE_API_KEY" | npx --yes wrangler@3 secret put WYZIE_KEY
+          [ -n "$WYZIE_API_KEY" ] && printf '%s' "$WYZIE_API_KEY" | npx --yes wrangler@3 secret put WYZIE_KEY || true  # never blank out the key already on the helper
           url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' out.txt | head -1)
           url=${url:-https://movio-helper.g41us-jarvis.workers.dev}
           echo "Helper: $url"

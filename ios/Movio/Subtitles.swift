@@ -33,9 +33,8 @@ enum Subtitles {
         return out
     }
     private static func findNow(_ kind: Kind, _ id: Int, _ s: Int, _ e: Int) async -> [SubTrack] {
-        guard !Keys.wyzie.isEmpty else { return [] }
         let ep = kind == .tv ? "&season=\(s)&episode=\(e)" : ""
-        guard let url = URL(string: "https://sub.wyzie.io/search?id=\(id)\(ep)&language=en,fr,es,pt,ar&key=\(Keys.wyzie)"),
+        guard let url = URL(string: "https://movio-helper.g41us-jarvis.workers.dev/wyzie?id=\(id)\(ep)&language=en,fr,es,pt,ar")  // the helper holds Wyzie's key,
               let res = try? await URLSession.shared.data(from: url),
               let a = try? JSONSerialization.jsonObject(with: res.0) as? [[String: Any]] else { return [] }
         let wanted = ["en", "fr", "es", "pt", "ar"]

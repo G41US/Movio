@@ -271,6 +271,7 @@ export default {
         const t = new URL("https://sub.wyzie.io/search");
         url.searchParams.forEach((v, k) => t.searchParams.set(k, v));
         t.searchParams.set("key", env.WYZIE_KEY);
+        t.searchParams.set("v", "2");  // new cache key: answers cached while the key was missing were empty
         return cached(t.toString(), {}, 6 * 3600, ctx);
       }
       // Intro / credits times (TheIntroDB)

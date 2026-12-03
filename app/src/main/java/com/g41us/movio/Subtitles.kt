@@ -30,7 +30,7 @@ object Subtitles {
      * One of the English versions nearly always matches the stream; auto-sync picks it.
      */
     private suspend fun lookup(kind: Kind, id: Int, season: Int, episode: Int): List<Subtitle> = kotlinx.coroutines.coroutineScope {
-        val w = async(Dispatchers.IO) { if (BuildConfig.WYZIE_KEY.isNotBlank()) try { wyzie(kind, id, season, episode) } catch (_: Exception) { emptyList() } else emptyList() }
+        val w = async(Dispatchers.IO) { try { wyzie(kind, id, season, episode) } catch (_: Exception) { emptyList() } }
         val p = bg.async { kotlinx.coroutines.withTimeoutOrNull(25_000) { try { Source.subtitles(kind, id, season, episode) } catch (_: Exception) { emptyList() } } ?: emptyList() }
         // Don't hold Wyzie's list back for the slower "Alt" list: wait at most 4 s more for it.
         // It still finishes in the background and joins the saved list for next time.
@@ -48,7 +48,7 @@ object Subtitles {
 
     private fun wyzie(kind: Kind, id: Int, season: Int, episode: Int): List<Subtitle> {
         val ep = if (kind == Kind.TV) "&season=$season&episode=$episode" else ""
-        val c = URL("https://sub.wyzie.io/search?id=$id$ep&language=${wanted.joinToString(",")}&key=${BuildConfig.WYZIE_KEY}")
+        val c = URL("$HELPER/wyzie?id=$id$ep&language=${wanted.joinToString(",")}")  // the helper holds Wyzie's key
             .openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 10_000; c.readTimeout = 15_000
