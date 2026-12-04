@@ -257,6 +257,27 @@ export default {
         ctx.waitUntil(cache.put(key, new Response(body, { headers: { "Cache-Control": "max-age=60" } })));
         return new Response(body, { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
       }
+      // Anime: a TMDB title/episode → its AniList id and episode (what the anime players go by). {anime:false} if it isn't anime.
+      if (p.startsWith("/animemap/")) {
+        const [, , kind, tmdb, s0, e0] = p.split("/");
+        const J = (o) => new Response(JSON.stringify(o), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "max-age=3600" } });
+        const tv = kind === "tv", S = +s0 || 1, E = +e0 || 1;
+        const arm = await fetch(`https://arm.haglund.dev/api/v2/themoviedb?id=${encodeURIComponent(tmdb)}`, { signal: AbortSignal.timeout(6000) })
+          .then((r) => (r.ok ? r.json() : [])).catch(() => []);
+        const list = (Array.isArray(arm) ? arm : []).filter((x) => x.anilist && (tv ? x.media !== "MOVIE" : x.media === "MOVIE"));
+        if (!list.length) return J({ anime: false });
+        if (!tv) return J({ anime: true, anilist: list[0].anilist, ep: 1 });
+        const season = list.find((x) => x["themoviedb-season"] === S);
+        if (season) return J({ anime: true, anilist: season.anilist, ep: E });
+        // One AniList entry for the whole show (long runners): count on from the earlier TMDB seasons.
+        const whole = list.find((x) => x["themoviedb-season"] == null) || list[0];
+        let ep = E;
+        if (S > 1) {
+          const t = await fetch(`https://api.themoviedb.org/3/tv/${encodeURIComponent(tmdb)}?api_key=${env.TMDB_KEY}`).then((r) => r.json()).catch(() => null);
+          for (const se of t?.seasons || []) if (se.season_number > 0 && se.season_number < S) ep += se.episode_count || 0;
+        }
+        return J({ anime: true, anilist: whole.anilist, ep });
+      }
       // Catalogue (TMDB)
       if (p.startsWith("/tmdb/")) {
         const t = new URL("https://api.themoviedb.org/3/" + p.slice(6));

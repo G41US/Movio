@@ -225,7 +225,18 @@ class PlayerActivity : ComponentActivity() {
     /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
     private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
     private val year get() = title?.year ?: intent.getStringExtra("year")
-    private val firstSource get() = Sources.lead(kind, year)
+    private val firstSource get() = Sources.lead(kind, year, isAnime)
+    /** Anime (per Movio's helper): starts on Wave, AnimeWave's source. */
+    private var isAnime = false
+    /** AniList id and episode for [season]/[episode] from Movio's helper, or null when it isn't anime. */
+    private suspend fun animeRef(s: Int, e: Int): Pair<Int, Int>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val c = java.net.URL("$HELPER/animemap/${if (kind == Kind.MOVIE) "movie" else "tv"}/$id/$s/$e").openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 4000; c.readTimeout = 4000
+            val o = org.json.JSONObject(c.inputStream.bufferedReader().readText())
+            if (o.optBoolean("anime")) o.getInt("anilist") to o.getInt("ep") else null
+        } catch (_: Exception) { null }
+    }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -361,7 +372,10 @@ class PlayerActivity : ComponentActivity() {
         if (off != null) playOffline(off) else {
             val t = title
             // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
-            if (!intent.getBooleanExtra("demo_slow", false)) start(Sources.index(firstSource), automatic = true)
+            if (!intent.getBooleanExtra("demo_slow", false)) lifecycleScope.launch {
+                isAnime = animeRef(season, episode) != null
+                start(Sources.index(firstSource), automatic = true)
+            }
         }
         lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); pagePlayer?.setSubs(allSubs, I18n.subLang); kotlinx.coroutines.delay(2000) } }
 
@@ -489,7 +503,7 @@ class PlayerActivity : ComponentActivity() {
             Spacer(Modifier.height(10.dp))
             // In the order Movio tries them, then any other sources you can pick.
             val shown = remember(sourceIndex) {
-                (Sources.order(kind, year).map { Sources.index(it) } + Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }).distinct()
+                (Sources.order(kind, year, isAnime).map { Sources.index(it) } + Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }).distinct()
             }
             val at = shown.indexOf(sourceIndex).coerceAtLeast(0)
             val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 2).coerceAtLeast(0))
@@ -625,7 +639,21 @@ class PlayerActivity : ComponentActivity() {
             return
         }
 
-        val url = source.url(kind, id, season, episode)
+        if (source.name.startsWith("Wave")) {
+            // AnimeWave's anime source goes by AniList id and its own episode count.
+            val tk = token; val dub = source.name == "Wave Dub"
+            lifecycleScope.launch {
+                val ref = animeRef(season, episode)
+                if (tk != attempt) return@launch
+                if (ref == null) sourceFailed() else findOnPage("https://vidnest.fun/anime/${ref.first}/${ref.second}/${if (dub) "dub" else "sub"}", tk)
+            }
+            return
+        }
+        findOnPage(source.url(kind, id, season, episode), token)
+    }
+
+    /** Load [url] in the hidden page and catch its stream for Movio's player. */
+    private fun findOnPage(url: String, token: Int) {
         pageHost = android.net.Uri.parse(url).host.orEmpty()
         webView.onResume()
         webView.visibility = View.VISIBLE; webView.isFocusable = false   // still searching: the remote stays on Movio's screen, not the hidden page
@@ -776,7 +804,7 @@ class PlayerActivity : ComponentActivity() {
     private fun fastest(): List<Int> = Sources.fallbackOrder.sortedBy { prefs.getLong("speed:${Sources.all[it].name}", 12_000L) }
     /** The sources that suit this title (servers 4 and 6 first for new films), then the backups. */
     private fun order(): List<Int> {
-        val fixed = (Sources.order(kind, year) + listOf("Mist", "Azute", "Nero", "Flixify")).map { Sources.index(it) }.distinct()
+        val fixed = (Sources.order(kind, year, isAnime) + listOf("Mist", "Azute", "Nero", "Flixify")).map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
 
@@ -898,10 +926,13 @@ class PlayerActivity : ComponentActivity() {
             .build()
         if (s.url != speechUrl) { speechUrl = s.url; speech.reset(); fitFor.clear() }
         speech.seeked(0)
-        exo.setMediaSource(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http)).createMediaSource(item))
+        // Wave's anime hosts dress each video piece up as a picture: strip that off for the player.
+        val data: androidx.media3.datasource.DataSource.Factory = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
+            .let { if (source.name.startsWith("Wave")) UnwrapDataSource.Factory(it) else it }
+        exo.setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
         exo.prepare()
         lastHeaders = headers
-        previewSource = { DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http)).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
+        previewSource = { DefaultMediaSourceFactory(data).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
         releasePreview()
     }
 
@@ -1085,9 +1116,9 @@ class PlayerActivity : ComponentActivity() {
         }
         val item = d.request.toMediaItem().buildUpon().setSubtitleConfigurations(listOfNotNull(sub)).build()
         speechUrl = null; speech.reset(); speech.seeked(0)
-        exo.setMediaSource(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, Downloads.offlineFactory(this))).createMediaSource(item))
+        exo.setMediaSource(DefaultMediaSourceFactory(UnwrapDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this, Downloads.offlineFactory(this)))).createMediaSource(item))
         exo.prepare()
-        previewSource = { DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, Downloads.offlineFactory(this))).createMediaSource(d.request.toMediaItem()) }
+        previewSource = { DefaultMediaSourceFactory(UnwrapDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this, Downloads.offlineFactory(this)))).createMediaSource(d.request.toMediaItem()) }
         trying = Stream(d.request.uri.toString(), emptyMap(), hls = true)
         status = "Playing from Downloads"
         lifecycleScope.launch { segments = withLearned(Segments.find(kind, this@PlayerActivity.id, season, episode)) }
