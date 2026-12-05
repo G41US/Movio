@@ -257,6 +257,29 @@ export default {
         ctx.waitUntil(cache.put(key, new Response(body, { headers: { "Cache-Control": "max-age=60" } })));
         return new Response(body, { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
       }
+      // Live football (from arena4football.com): matches with a stream, live first, then today's coming ones.
+      if (p === "/football/list") {
+        const A4F = "https://arena4football.com";
+        const r = await fetch(`${A4F}/d/a?action=list`, { headers: { "User-Agent": UA, Referer: A4F + "/" }, cf: { cacheTtl: 30 } }).then((x) => x.json()).catch(() => null);
+        const now = Date.now() / 1000;
+        const top = /premier league|la ?liga|serie a|bundesliga|ligue 1|champions league|europa|conference league|fa cup|carabao|copa|world cup|afcon|africa|npfl|nigeria|mls|saudi|eredivisie|primeira/i;
+        const list = (r?.data?.list || [])
+          .filter((m) => m.hasStream && (m.status === "live" || (m.status === "scheduled" && m.startsAt - now < 18 * 3600 && m.startsAt - now > -3 * 3600)))
+          .map((m) => ({ id: m.id, league: m.league, home: m.home, away: m.away, homeLogo: m.homeLogo, awayLogo: m.awayLogo, status: m.status, startsAt: m.startsAt, score: m.score, minute: m.minute, top: top.test(m.league) }))
+          .sort((a, b) => (a.status === "live" ? 0 : 1) - (b.status === "live" ? 0 : 1) || (b.top ? 1 : 0) - (a.top ? 1 : 0) || a.startsAt - b.startsAt)
+          .slice(0, 80);
+        return new Response(JSON.stringify({ ok: true, list }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "max-age=30" } });
+      }
+      // A football match's stream, as a plain HLS link through here (the site only hands it to its own pages).
+      if (p.startsWith("/football/stream/")) {
+        const A4F = "https://arena4football.com", id = encodeURIComponent(p.split("/")[3] || "");
+        const ref = `${A4F}/match/${id}`;
+        const t = await fetch(`${A4F}/d/a?action=ticket&matchId=${id}`, { headers: { "User-Agent": UA, Referer: ref, Origin: A4F, "Sec-Fetch-Site": "same-origin" } })
+          .then((x) => x.json()).catch(() => null);
+        const u = t?.data?.proxyUrl;
+        if (!u) return json200({ ok: false });
+        return json200({ ok: true, url: await hlsLink(env, url.origin, new URL(u, A4F).toString(), ref) });
+      }
       // Anime: a TMDB title/episode → its AniList id and episode (what the anime players go by). {anime:false} if it isn't anime.
       if (p.startsWith("/animemap/")) {
         const [, , kind, tmdb, s0, e0] = p.split("/");
