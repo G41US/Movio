@@ -243,7 +243,7 @@ fun LiveScreen() {
                     }
                 }
                 if (matches.isNotEmpty() && query.isBlank()) {
-                    SectionTitle("Football")
+                    Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle("Football") }
                     Box(Modifier.bleed(Gutter, GutterEnd)) {
                         LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(matches, key = { "m" + it.id }) { m -> MatchCard(m) {
@@ -255,7 +255,7 @@ fun LiveScreen() {
                     }
                 }
                 if (favs.isNotEmpty() && query.isBlank()) {
-                    SectionTitle("Favourites")
+                    Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle("Favourites") }
                     Box(Modifier.bleed(Gutter, GutterEnd)) {
                         LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(favs, key = { "f" + it.id }) { ch -> Box(Modifier.width(if (LocalTv.current) TvCard else if (wide) 170.dp else 116.dp)) { ChannelTile(ch, true, { Live.play(ctx, favs, favs.indexOf(ch)) }) { Live.toggleFav(ctx, ch); favs = Live.favs(ctx) } } }
