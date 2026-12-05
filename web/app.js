@@ -594,7 +594,7 @@ async function liveView() {
       g.innerHTML = shown.length ? shown.map(card).join("") : `<div class="empty" style="grid-column:1/-1"><b>${I.t("No matches right now")}</b><span class="muted">${I.t("Live games show here when they start.")}</span></div>`;
       g.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => {
         const m = shown[+b.dataset.m], live = shown.filter((x) => x.status === "live");
-        if (m.status === "live") livePlay(live.map(asCh), live.indexOf(m)); else toast(I.f("Starts at {1}", kick(m)));
+        if (m.status === "live") pickStream(m); else toast(I.f("Starts at {1}", kick(m)));
       }));
       return;
     }
@@ -637,6 +637,29 @@ function toggleFav(x) {
 
 /** The live player: one channel, with the next / previous channel a tap (or ↑ ↓) away. */
 let LP = null;
+/** A match's streams, best first: strmfree's 1080p (in its own player, since it only plays on its page) then arena4football's 720p. */
+async function pickStream(m) {
+  toast(I.t("Finding streams…"));
+  const o = await fetch(`${HELPER}/football/streams/${m.id}?home=${encodeURIComponent(m.home)}&away=${encodeURIComponent(m.away)}`).then((r) => r.json()).catch(() => null);
+  const name = `${m.home} vs ${m.away}`;
+  const opts = [
+    ...(o?.sf ? [{ q: "1080p", fn: () => framePlay(name, o.sf) }] : []),
+    ...(o?.streams || []).map((x) => ({ q: x.label, fn: () => livePlay([{ id: "m" + m.id, n: name, l: m.homeLogo, u: x.url, c: ["sports"] }], 0) })),
+  ];
+  if (!opts.length) return toast(I.t("No stream for this match right now"));
+  sheet(name, opts.map((x, i) => ({ label: `${I.f("Stream {1}", i + 1)} · ${x.q}`, fn: x.fn })));
+}
+function framePlay(name, src) {
+  closeLive();
+  const el = document.createElement("div");
+  el.className = "lplayer";
+  el.innerHTML = `<iframe src="${esc(src)}?autostart=1" allow="autoplay; fullscreen; encrypted-media" allowfullscreen referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
+    <div class="lbar top" style="pointer-events:none"><button class="icon" id="lpx" style="pointer-events:auto">${ICON.back || ICON.close}</button><div class="lnow"><div><b data-raw>${esc(name)}</b><span class="lbadge"><i></i>LIVE</span></div></div></div>`;
+  document.body.append(el); document.body.classList.add("playing");
+  LP = { el, keys: (e) => { if (e.key === "Escape") closeLive(); } };
+  document.addEventListener("keydown", LP.keys, true);
+  el.querySelector("#lpx").onclick = closeLive;
+}
 function closeLive() {
   if (!LP) return;
   LP.hls?.destroy(); LP.el.remove(); document.removeEventListener("keydown", LP.keys, true);
