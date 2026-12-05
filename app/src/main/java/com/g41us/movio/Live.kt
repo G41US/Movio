@@ -93,7 +93,8 @@ fun FootballBanner(matches: List<Match>, onClick: () -> Unit) {
 /** A match: both crests, names, and the score (live) or kick-off time. */
 @Composable
 fun MatchCard(m: Match, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, Edge, RoundedCornerShape(16.dp))
+    val tv = LocalTv.current
+    Column(modifier.then(if (tv) Modifier.heightIn(min = 140.dp) else Modifier).clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, Edge, RoundedCornerShape(16.dp))
         .tappableCard(RoundedCornerShape(16.dp), onClick).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(m.league, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Muted, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -105,8 +106,9 @@ fun MatchCard(m: Match, modifier: Modifier, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
                 Box(Modifier.size(26.dp)) { if (logo != null) NetImage(logo, null, modifier = Modifier.fillMaxSize()) }
                 Spacer(Modifier.width(10.dp))
-                Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (m.live) Text(m.score.split("-").getOrNull(i)?.trim().orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
+                // TV: no scores, so full team names fit (wrapping if needed).
+                Text(name, fontSize = if (tv) 13.sp else 14.sp, fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), maxLines = if (tv) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (m.live && !tv) Text(m.score.split("-").getOrNull(i)?.trim().orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
             }
         }
         if (!m.live) { Spacer(Modifier.height(6.dp)); Text(tf("Starts at {1}", m.time), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Soft, style = jakarta()) }
@@ -222,7 +224,7 @@ fun LiveScreen() {
     val tvBar = LocalTopBar.current
     val grid = rememberLazyGridState()
     LazyVerticalGrid(
-        if (LocalTv.current) GridCells.Adaptive(TvCard - 16.dp) else GridCells.Adaptive(if (wide) 170.dp else 108.dp), Modifier.fillMaxSize().dpadScroll(grid), state = grid,
+        if (LocalTv.current) (if (cat == "football") GridCells.Fixed(4) else GridCells.Adaptive(TvCard - 16.dp)) else GridCells.Adaptive(if (wide) 170.dp else 108.dp), Modifier.fillMaxSize().dpadScroll(grid), state = grid,
         contentPadding = PaddingValues(start = Gutter, end = GutterEnd, top = if (tvBar != null) 0.dp else barSpace(), bottom = dockSpace()),
         horizontalArrangement = Arrangement.spacedBy(if (LocalTv.current) 16.dp else 12.dp, Alignment.Start), verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
