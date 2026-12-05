@@ -7,6 +7,19 @@ const PARTY = "https://vidsrc.party";
 const CLUB = "https://moviesapi.to";
 const CLUB_KEY = "3a67e8866ae1d2bb9e81fe7f73315a56eb3bdf5e3e755c7554c8be6910aa6b13";
 
+/** The match clock ("23'", "HT", "90+'") from the half it's in and when that half kicked off (the site leaves its own minute empty). */
+function clock(m, now) {
+  if (m.status !== "live") return "";
+  if (m.phase === 3) return "HT";
+  if (m.phase === 7) return "Pens";
+  const [base, len] = { 2: [0, 45], 4: [45, 45], 5: [90, 30] }[m.phase] || [];
+  if (base === undefined) return "";
+  const at = m.halfAt > 0 && now - m.halfAt < 4 * 3600 ? m.halfAt : m.phase === 2 ? m.startsAt : 0;
+  if (!at) return "";
+  const min = Math.floor((now - at) / 60) + 1;
+  return min > len ? `${base + len}+'` : `${base + Math.max(min, 1)}'`;
+}
+
 // goalzuzu's event list (football only), kept for five minutes: each event's strmfree embed page, if it has one.
 async function footballEvents(ctx) {
   const key = new Request("https://cache.movio/goalzuzu-events");
@@ -287,7 +300,7 @@ export default {
         const top = /premier league|la ?liga|serie a|bundesliga|ligue 1|champions league|europa|conference league|fa cup|carabao|copa|world cup|afcon|africa|npfl|nigeria|mls|saudi|eredivisie|primeira/i;
         const list = (r?.data?.list || [])
           .filter((m) => m.hasStream && (m.status === "live" || (m.status === "scheduled" && m.startsAt - now < 18 * 3600 && m.startsAt - now > -3 * 3600)))
-          .map((m) => ({ id: m.id, league: m.league, home: m.home, away: m.away, homeLogo: m.homeLogo, awayLogo: m.awayLogo, status: m.status, startsAt: m.startsAt, score: m.score, minute: m.minute, top: top.test(m.league) }))
+          .map((m) => ({ id: m.id, league: m.league, home: m.home, away: m.away, homeLogo: m.homeLogo, awayLogo: m.awayLogo, status: m.status, startsAt: m.startsAt, score: m.score, minute: m.minute || clock(m, now), top: top.test(m.league) }))
           .sort((a, b) => (a.status === "live" ? 0 : 1) - (b.status === "live" ? 0 : 1) || (b.top ? 1 : 0) - (a.top ? 1 : 0) || a.startsAt - b.startsAt)
           .slice(0, 80);
         return new Response(JSON.stringify({ ok: true, list }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "max-age=30" } });

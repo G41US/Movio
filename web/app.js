@@ -563,7 +563,7 @@ async function liveView() {
   const asCh = (m) => ({ id: "m" + m.id, n: `${m.home} vs ${m.away}`, l: m.homeLogo, u: "football:" + m.id, c: ["sports"] });
   const kick = (m) => new Date(m.startsAt * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const score = (m, i) => (/\d/.test(m.score || "") ? (m.score.split("-")[i] || "").trim() : "");
-  const card = (m, i) => `<button class="mcard" data-m="${i}"><div class="mtop"><span data-raw>${esc(m.league)}</span>${m.status === "live" ? `<em>LIVE</em>` : ""}</div>
+  const card = (m, i) => `<button class="mcard" data-m="${i}"><div class="mtop"><span data-raw>${esc(m.league)}</span>${m.status === "live" && m.minute ? `<b class="mmin">${esc(m.minute)}</b>` : ""}${m.status === "live" ? `<em>LIVE</em>` : ""}</div>
     ${[[m.home, m.homeLogo], [m.away, m.awayLogo]].map(([n, l], k) => `<div class="mteam">${l ? `<img src="${esc(l)}" alt="" loading="lazy">` : "<i></i>"}<b data-raw>${esc(n)}</b>${m.status === "live" ? `<strong>${esc(score(m, k))}</strong>` : ""}</div>`).join("")}
     ${m.status === "live" ? "" : `<small>${I.f("Starts at {1}", kick(m))}</small>`}</button>`;
   let list = [];
