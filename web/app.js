@@ -679,7 +679,7 @@ function livePlay(list, i) {
   const me = LP;
   const tune = async () => {
     const x = me.list[me.i];
-    me.off = false;
+    me.off = false; me.played = false;
     me.hls?.destroy(); me.hls = null;
     el.innerHTML = `<video playsinline autoplay></video>
       <div class="lbar top"><button class="icon" id="lpx">${ICON.back || ICON.close}</button>
@@ -712,11 +712,17 @@ function livePlay(list, i) {
         const h = new Hls({ liveSyncDurationCount: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1, ...(x.unwrap ? { fLoader: unwrapLoader() } : {}) });
         me.hls = h; h.loadSource(src); h.attachMedia(v);
         h.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
-        h.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { h.destroy(); if (me.hls === h) me.hls = null; then(); } });
-      } else { v.src = src; v.onerror = then; v.play().catch(() => {}); }
+        h.on(Hls.Events.ERROR, (_, d) => {
+          if (!d.fatal) return;
+          // Once it has played, a network hiccup isn't "off air": keep trying the same stream.
+          if (me.played && d.type !== Hls.ErrorTypes.MEDIA_ERROR) return setTimeout(() => me.hls === h && h.startLoad(), 1500);
+          if (me.played) return h.recoverMediaError();
+          h.destroy(); if (me.hls === h) me.hls = null; then();
+        });
+      } else { v.src = src; v.onerror = () => (me.played ? setTimeout(() => { v.src = src; v.play().catch(() => {}); }, 1500) : then()); v.play().catch(() => {}); }
     };
     const timer = setTimeout(() => { if (v.readyState < 2) offline(); }, 20000);
-    v.addEventListener("playing", () => clearTimeout(timer), { once: true });
+    v.addEventListener("playing", () => { clearTimeout(timer); me.played = true; }, { once: true });
     const viaProxy = async () => { const u = await viaHelper(); if (u && me === LP && me.list[me.i] === x) attempt(u, offline); else offline(); };
     // strmfree football: chunks straight from TikTok's CDN (unwrapped here); iPhones, or if that fails, get them through Movio's helper.
     if (x.unwrap) { const viaSeg = () => attempt(x.u + "&seg=1", offline); /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && appleHls()) ? viaSeg() : attempt(x.u, viaSeg); }

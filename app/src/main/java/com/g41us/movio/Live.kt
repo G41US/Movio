@@ -481,8 +481,18 @@ class LivePlayerActivity : ComponentActivity() {
         exo = ExoPlayer.Builder(this).build()
         view = PlayerView(this).apply { useController = false; player = exo; setBackgroundColor(android.graphics.Color.BLACK); keepScreenOn = true }
         exo.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_READY) state = "playing" }
-            override fun onPlayerError(error: PlaybackException) { failed() }
+            override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_READY) { state = "playing"; played = true } }
+            override fun onPlayerError(error: PlaybackException) {
+                // Once a channel has played, a network hiccup isn't "off air": keep trying the same stream quietly.
+                if (!played) return failed()
+                val t = token
+                lifecycleScope.launch {
+                    delay(1500)
+                    if (t != token) return@launch
+                    if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) exo.seekToDefaultPosition()
+                    exo.prepare(); exo.playWhenReady = true
+                }
+            }
         })
         val root = FrameLayout(this)
         val overlay = ComposeView(this)
@@ -498,10 +508,12 @@ class LivePlayerActivity : ComponentActivity() {
     }
 
     private var viaHelper = false
+    private var played = false
     private fun tune(helper: Boolean = false) {
         val ch = list[i]
         val t = ++token
         viaHelper = helper
+        played = false
         state = "tuning"; fav = Live.isFav(this, ch); poke()
         exo.stop()
         lifecycleScope.launch {
@@ -532,7 +544,9 @@ class LivePlayerActivity : ComponentActivity() {
             if (!helper) { ch.referrer?.let { headers["Referer"] = it; headers["Origin"] = runCatching { URL(it).let { u -> "${u.protocol}://${u.host}" } }.getOrDefault(it) } }
             val ds = DefaultHttpDataSource.Factory().setUserAgent(if (!helper) ch.ua ?: UA_LIVE else UA_LIVE).setDefaultRequestProperties(headers)
                 .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(10_000).setReadTimeoutMs(15_000)
-            exo.setMediaSource(HlsMediaSource.Factory(UnwrapDataSource.Factory(ds)).createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build()))
+            exo.setMediaSource(HlsMediaSource.Factory(UnwrapDataSource.Factory(ds))
+                // Ride out short network drops (a live chunk gets several tries before it counts as an error).
+                .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)).createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build()))
             exo.prepare(); exo.playWhenReady = true
             delay(20_000)
             if (t == token && state == "tuning") failed()
