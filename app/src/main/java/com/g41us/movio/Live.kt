@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ComposeView
@@ -57,6 +58,61 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** A free-to-air channel (from iptv-org; Movio's lists keep only ones that answered in the last check). */
+data class Match(val id: String, val league: String, val home: String, val away: String, val homeLogo: String?, val awayLogo: String?,
+                 val live: Boolean, val startsAt: Long, val score: String) {
+    val time: String get() = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(startsAt * 1000))
+    /** Plays like a channel; the "football:" link is swapped for a fresh stream when it's tuned. */
+    val channel get() = Channel("m$id", "$home vs $away", homeLogo, "football:$id", listOf("sports"), null, null)
+}
+
+/** The big way into football: live count and a strip of crests from today's games. */
+@Composable
+fun FootballBanner(matches: List<Match>, onClick: () -> Unit) {
+    val tv = LocalTv.current
+    val live = matches.count { it.live }
+    Row(Modifier.fillMaxWidth().height(if (tv) 170.dp else 132.dp).clip(RoundedCornerShape(20.dp))
+        .background(Brush.linearGradient(listOf(Color(0xFF0E6B3A), Color(0xFF0B3D2A), Color(0xFF101418))))
+        .border(1.dp, Edge, RoundedCornerShape(20.dp)).tappableCard(RoundedCornerShape(20.dp), onClick).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            if (live > 0) Text(tf("● {1} LIVE NOW", live), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta(),
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE5383B)).padding(horizontal = 8.dp, vertical = 3.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(t("Live Football"), fontSize = if (tv) 30.sp else 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
+            Text(t("Every match today, with live scores"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Soft, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val crests = matches.flatMap { listOfNotNull(it.homeLogo, it.awayLogo) }.distinct().take(if (tv) 6 else 3)
+        Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
+            crests.forEach { NetImage(it, null, Modifier.size(if (tv) 56.dp else 40.dp).clip(CircleShape).background(Color(0xFF1C2A22)).padding(7.dp)) }
+        }
+        Spacer(Modifier.width(16.dp))
+        Text("›", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    }
+}
+
+/** A match: both crests, names, and the score (live) or kick-off time. */
+@Composable
+fun MatchCard(m: Match, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, Edge, RoundedCornerShape(16.dp))
+        .tappableCard(RoundedCornerShape(16.dp), onClick).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(m.league, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Muted, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (m.live) Text("LIVE", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta(),
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE5383B)).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        listOf(m.home to m.homeLogo, m.away to m.awayLogo).forEachIndexed { i, (name, logo) ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                Box(Modifier.size(26.dp)) { if (logo != null) NetImage(logo, null, modifier = Modifier.fillMaxSize()) }
+                Spacer(Modifier.width(10.dp))
+                Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (m.live) Text(m.score.split("-").getOrNull(i)?.trim().orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
+            }
+        }
+        if (!m.live) { Spacer(Modifier.height(6.dp)); Text(tf("Starts at {1}", m.time), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Soft, style = jakarta()) }
+    }
+}
+
 data class Channel(val id: String, val name: String, val logo: String?, val url: String, val cats: List<String>, val referrer: String?, val ua: String?) {
     fun json(): JSONObject = JSONObject().put("id", id).put("n", name).put("l", logo ?: JSONObject.NULL).put("u", url)
         .put("c", JSONArray(cats)).apply { referrer?.let { put("r", it) }; ua?.let { put("a", it) } }
@@ -116,6 +172,19 @@ object Live {
 
     /** The channel list the player can move through (kept here rather than squeezed into an Intent). */
     var queue: List<Channel> = emptyList()
+    /** Today's football with a stream (live first), from Movio's helper. */
+    suspend fun football(): List<Match>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = URL("$HELPER/football/list").openConnection() as HttpURLConnection
+            c.connectTimeout = 8000; c.readTimeout = 10000
+            val a = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("list")
+            (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+                Match(o.getString("id"), o.optString("league"), o.optString("home"), o.optString("away"), o.optString("homeLogo").ifBlank { null },
+                    o.optString("awayLogo").ifBlank { null }, o.optString("status") == "live", o.optLong("startsAt"), o.optString("score").takeIf { it.any(Char::isDigit) }.orEmpty())
+            }
+        }.getOrNull()
+    }
+
     fun play(c: Context, list: List<Channel>, i: Int) {
         queue = list
         c.startActivity(Intent(c, LivePlayerActivity::class.java).putExtra("i", i))
@@ -132,11 +201,15 @@ fun LiveScreen() {
     var failed by remember { mutableStateOf(false) }
     var cc by rememberSaveableString("liveCc2", "ALL")
     var cat by rememberSaveableString("liveCat", "")
+    androidx.activity.compose.BackHandler(cat == "football") { cat = "" }
     var query by remember { mutableStateOf("") }
     var list by remember { mutableStateOf<List<Channel>?>(null) }
     var favs by remember { mutableStateOf(Live.favs(ctx)) }
     var picking by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { index = Live.index(); failed = index == null }
+    // Live football: today's matches with a stream, refreshed every minute for scores.
+    var matches by remember { mutableStateOf<List<Match>>(emptyList()) }
+    LaunchedEffect(Unit) { while (true) { Live.football()?.let { matches = it }; delay(60_000) } }
     val idx = index
     var limit by remember(cc, cat, query) { mutableIntStateOf(120) }
     LaunchedEffect(idx, cc) {
@@ -195,8 +268,12 @@ fun LiveScreen() {
                         items(LIVE_CATS.filter { it in idx.cats }, key = { it }) { c -> Chip(t(c.replaceFirstChar { it.uppercase() }), cat == c) { cat = c } }
                     }
                 }
+                if (cat != "football" && matches.isNotEmpty() && query.isBlank()) {
+                    Spacer(Modifier.height(18.dp))
+                    FootballBanner(matches) { cat = "football" }
+                }
                 if (favs.isNotEmpty() && query.isBlank()) {
-                    SectionTitle("Favourites")
+                    Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle("Favourites") }
                     Box(Modifier.bleed(Gutter, GutterEnd)) {
                         LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(favs, key = { "f" + it.id }) { ch -> Box(Modifier.width(if (LocalTv.current) TvCard else if (wide) 170.dp else 116.dp)) { ChannelTile(ch, true, { Live.play(ctx, favs, favs.indexOf(ch)) }) { Live.toggleFav(ctx, ch); favs = Live.favs(ctx) } } }
@@ -206,7 +283,17 @@ fun LiveScreen() {
             }
         }
         val l = list
-        if (l == null) items(8) { Box(Modifier.aspectRatio(16f / 10f).shimmer(RoundedCornerShape(16.dp))) }
+        if (cat == "football") {
+            item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle(t("Live Football"), tf("{1} live now", matches.count { it.live })) } }
+            val q = query.trim().lowercase()
+            val shown = matches.filter { q.isEmpty() || "${it.home} ${it.away} ${it.league}".lowercase().contains(q) }
+            if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Message("No matches right now", "Live games show here when they start.") }
+            else items(shown, key = { "m" + it.id }) { m -> MatchCard(m, Modifier.fillMaxWidth()) {
+                val live = shown.filter { it.live }
+                if (m.live) Live.play(ctx, live.map { it.channel }, live.indexOf(m))
+                else android.widget.Toast.makeText(ctx, tf("Starts at {1}", m.time), android.widget.Toast.LENGTH_SHORT).show()
+            } }
+        } else if (l == null) items(8) { Box(Modifier.aspectRatio(16f / 10f).shimmer(RoundedCornerShape(16.dp))) }
         else {
             val q = query.trim().lowercase()
             val shown = l.filter { (cat.isEmpty() || it.cats.contains(cat) || (cat == "general" && it.cats.isEmpty())) && (q.isEmpty() || it.name.lowercase().contains(q)) }
@@ -335,7 +422,13 @@ class LivePlayerActivity : ComponentActivity() {
         state = "tuning"; fav = Live.isFav(this, ch); poke()
         exo.stop()
         lifecycleScope.launch {
-            val url = if (!helper) ch.url else withContext(Dispatchers.IO) {
+            val url = if (ch.url.startsWith("football:")) withContext(Dispatchers.IO) {
+                runCatching {
+                    val c = URL("$HELPER/football/stream/${ch.url.removePrefix("football:")}").openConnection() as HttpURLConnection
+                    c.connectTimeout = 8000; c.readTimeout = 10000
+                    JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("url").ifBlank { null }
+                }.getOrNull()
+            } else if (!helper) ch.url else withContext(Dispatchers.IO) {
                 runCatching {
                     val enc = { s: String? -> java.net.URLEncoder.encode(s ?: "", "UTF-8") }
                     val c = URL("$HELPER/live?u=${enc(ch.url)}&r=${enc(ch.referrer)}&a=${enc(ch.ua)}").openConnection() as HttpURLConnection
