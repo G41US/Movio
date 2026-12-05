@@ -673,7 +673,7 @@ function closeLive() {
 function livePlay(list, i) {
   closeLive();
   const el = document.createElement("div");
-  el.className = "lplayer";
+  el.className = "lplayer" + (touch ? " sideways" : "");
   document.body.append(el); document.body.classList.add("playing");
   LP = { list, i, el };
   const me = LP;
