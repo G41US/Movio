@@ -510,7 +510,14 @@ class LivePlayerActivity : ComponentActivity() {
                     c.connectTimeout = 8000; c.readTimeout = 10000
                     JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("url").ifBlank { null }
                 }.getOrNull()
-            } else if (!helper) ch.url else withContext(Dispatchers.IO) {
+            } else if (!helper) ch.url else if (ch.referrer?.contains("strmfree") == true) withContext(Dispatchers.IO) {
+                // strmfree straight from the phone didn't play (some networks): the same match through Movio's Supabase function and helper.
+                runCatching {
+                    val c = URL("$SF?embed=${java.net.URLEncoder.encode(ch.referrer, "UTF-8")}").openConnection() as HttpURLConnection
+                    c.connectTimeout = 10000; c.readTimeout = 40000
+                    org.json.JSONArray(c.inputStream.bufferedReader().use { it.readText() }).getJSONObject(0).getString("url") + "&seg=1"
+                }.getOrNull()
+            } else withContext(Dispatchers.IO) {
                 runCatching {
                     val enc = { s: String? -> java.net.URLEncoder.encode(s ?: "", "UTF-8") }
                     val c = URL("$HELPER/live?u=${enc(ch.url)}&r=${enc(ch.referrer)}&a=${enc(ch.ua)}").openConnection() as HttpURLConnection
@@ -601,6 +608,7 @@ class LivePlayerActivity : ComponentActivity() {
     }
 }
 
+const val SF = "https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf"
 const val UA_LIVE = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 
 private fun Modifier.combinedClickableNoRipple(onClick: () -> Unit) = this.then(Modifier.clickableNoRipple(onClick))
