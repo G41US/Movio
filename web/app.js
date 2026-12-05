@@ -637,28 +637,33 @@ function toggleFav(x) {
 
 /** The live player: one channel, with the next / previous channel a tap (or ↑ ↓) away. */
 let LP = null;
-/** A match's streams, best first: strmfree's 1080p (in its own player, since it only plays on its page) then arena4football's 720p. */
+const SF = "https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf";
+/** A match's streams, best first: strmfree's (1080p, 4K, 720p) then arena4football's 720p, all in Movio's player. */
 async function pickStream(m) {
   toast(I.t("Finding streams…"));
   const o = await fetch(`${HELPER}/football/streams/${m.id}?home=${encodeURIComponent(m.home)}&away=${encodeURIComponent(m.away)}`).then((r) => r.json()).catch(() => null);
   const name = `${m.home} vs ${m.away}`;
-  const opts = [
-    ...(o?.sf ? [{ q: "1080p", fn: () => framePlay(name, o.sf) }] : []),
-    ...(o?.streams || []).map((x) => ({ q: x.label, fn: () => livePlay([{ id: "m" + m.id, n: name, l: m.homeLogo, u: x.url, c: ["sports"] }], 0) })),
-  ];
+  // strmfree's streams come through Movio's Supabase function (strmfree blocks the helper); its video chunks are unwrapped in the player.
+  const sf = o?.sf ? await fetch(`${SF}?embed=${encodeURIComponent(o.sf)}`).then((r) => r.json()).catch(() => []) : [];
+  const ch = (x, unwrap) => ({ q: x.label, fn: () => livePlay([{ id: "m" + m.id, n: name, l: m.homeLogo, u: x.url, c: ["sports"], unwrap }], 0) });
+  const opts = [...sf.map((x) => ch(x, true)), ...(o?.streams || []).map((x) => ch(x, false))];
   if (!opts.length) return toast(I.t("No stream for this match right now"));
   sheet(name, opts.map((x, i) => ({ label: `${I.f("Stream {1}", i + 1)} · ${x.q}`, fn: x.fn })));
 }
-function framePlay(name, src) {
-  closeLive();
-  const el = document.createElement("div");
-  el.className = "lplayer";
-  el.innerHTML = `<iframe src="${esc(src)}?autostart=1" allow="autoplay; fullscreen; encrypted-media" allowfullscreen referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
-    <div class="lbar top" style="pointer-events:none"><button class="icon" id="lpx" style="pointer-events:auto">${ICON.back || ICON.close}</button><div class="lnow"><div><b data-raw>${esc(name)}</b><span class="lbadge"><i></i>LIVE</span></div></div></div>`;
-  document.body.append(el); document.body.classList.add("playing");
-  LP = { el, keys: (e) => { if (e.key === "Escape") closeLive(); } };
-  document.addEventListener("keydown", LP.keys, true);
-  el.querySelector("#lpx").onclick = closeLive;
+/** Some streams disguise each video chunk as an image: this loader cuts the fake header off so the player sees plain MPEG-TS. */
+function unwrapLoader() {
+  const Base = Hls.DefaultConfig.loader;
+  return class extends Base {
+    load(ctx, cfg, cb) {
+      const done = cb.onSuccess;
+      cb.onSuccess = (r, st, c, n) => {
+        const b = r.data instanceof ArrayBuffer ? new Uint8Array(r.data) : null;
+        if (b && b[0] !== 0x47) for (let i = 1; i < Math.min(b.length - 376, 8192); i++) if (b[i] === 0x47 && b[i + 188] === 0x47 && b[i + 376] === 0x47) { r.data = r.data.slice(i); break; }
+        done(r, st, c, n);
+      };
+      super.load(ctx, cfg, cb);
+    }
+  };
 }
 function closeLive() {
   if (!LP) return;
@@ -704,7 +709,7 @@ function livePlay(list, i) {
       const native = v.canPlayType("application/vnd.apple.mpegurl") && !(window.MediaSource || window.ManagedMediaSource);
       if (!native) await loadHls().catch(() => {});
       if (!native && window.Hls?.isSupported()) {
-        const h = new Hls({ liveSyncDurationCount: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1 });
+        const h = new Hls({ liveSyncDurationCount: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1, ...(x.unwrap ? { fLoader: unwrapLoader() } : {}) });
         me.hls = h; h.loadSource(src); h.attachMedia(v);
         h.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
         h.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { h.destroy(); if (me.hls === h) me.hls = null; then(); } });
