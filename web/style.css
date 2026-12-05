@@ -714,3 +714,19 @@ h2 { font-weight: 700; }
   .card small.cap { font-size: 12.5px; }
   .grid .poster { width: 100%; height: auto; }
 }
+
+/* Live football */
+.fbanner{display:flex;align-items:center;gap:16px;width:100%;margin:18px 0 6px;padding:22px 24px;border-radius:20px;border:1px solid var(--edge,rgba(255,255,255,.08));background:linear-gradient(110deg,#0e6b3a,#0b3d2a 55%,#101418);color:#fff;text-align:left;cursor:pointer}
+.fbanner>div:first-child{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.fbanner em{font-style:normal;font-size:12px;font-weight:800;background:#e5383b;border-radius:6px;padding:3px 8px;margin-bottom:4px}
+.fbanner b{font-size:26px;font-weight:800}.fbanner span{font-size:14px;font-weight:600;opacity:.8}
+.fbanner>i{font-style:normal;font-size:32px;font-weight:700}
+.fcrests{display:flex}.fcrests img{width:44px;height:44px;border-radius:50%;background:#1c2a22;padding:6px;margin-left:-10px;object-fit:contain}
+@media(max-width:600px){.fbanner{padding:18px}.fbanner b{font-size:21px}.fcrests img:nth-child(n+4){display:none}.fcrests img{width:36px;height:36px}}
+.mcard{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:16px;background:var(--glass,rgba(255,255,255,.05));border:1px solid var(--edge,rgba(255,255,255,.08));color:#fff;text-align:left;cursor:pointer;min-width:0}
+.mtop{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;opacity:.75}.mtop span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mtop em{font-style:normal;font-size:10px;font-weight:800;background:#e5383b;border-radius:6px;padding:2px 6px;opacity:1;color:#fff}
+.mteam{display:flex;align-items:center;gap:10px}.mteam img,.mteam i{width:24px;height:24px;object-fit:contain;flex:none}
+.mteam b{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mteam strong{font-size:16px;font-weight:800}
+.mcard small{font-size:12px;font-weight:600;opacity:.7}
+#lfoot h2{display:flex;align-items:center;gap:8px}#lfoot h2 small{font-size:13px;font-weight:500}

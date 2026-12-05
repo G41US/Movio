@@ -555,7 +555,17 @@ async function liveView() {
     <div class="lhead"><h1 class="title">${I.t("Live TV")}</h1><span class="lcount">${I.f("{1} channels", liveIndex.total)}</span></div>
     <label class="searchbox"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="lq" type="search" placeholder="${I.t("Find a channel")}" autocomplete="off"></label>
     <div class="filters" id="lcc"></div><div class="filters" id="lcat"></div>
-    <div id="lfav"></div><div class="lgrid" id="lgrid"></div></div>`;
+    <div id="lfoot"></div><div id="lfav"></div><div class="lgrid" id="lgrid"></div></div>`;
+  // Live football: a big card into today's matches (scores refresh every minute).
+  let matches = [];
+  const getFoot = () => fetch(`${HELPER}/football/list`).then((r) => r.json()).then((o) => { matches = o.list || []; if (view.querySelector("#lfoot")) draw(); }).catch(() => {});
+  getFoot(); const footT = setInterval(() => (view.querySelector("#lfoot") ? getFoot() : clearInterval(footT)), 60000);
+  const asCh = (m) => ({ id: "m" + m.id, n: `${m.home} vs ${m.away}`, l: m.homeLogo, u: "football:" + m.id, c: ["sports"] });
+  const kick = (m) => new Date(m.startsAt * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const score = (m, i) => (/\d/.test(m.score || "") ? (m.score.split("-")[i] || "").trim() : "");
+  const card = (m, i) => `<button class="mcard" data-m="${i}"><div class="mtop"><span data-raw>${esc(m.league)}</span>${m.status === "live" ? `<em>LIVE</em>` : ""}</div>
+    ${[[m.home, m.homeLogo], [m.away, m.awayLogo]].map(([n, l], k) => `<div class="mteam">${l ? `<img src="${esc(l)}" alt="" loading="lazy">` : "<i></i>"}<b data-raw>${esc(n)}</b>${m.status === "live" ? `<strong>${esc(score(m, k))}</strong>` : ""}</div>`).join("")}
+    ${m.status === "live" ? "" : `<small>${I.f("Starts at {1}", kick(m))}</small>`}</button>`;
   let list = [];
   const chips = () => {
     view.querySelector("#lcc").innerHTML = `<button class="chip ${st.cc === "ALL" ? "on" : ""}" data-cc="ALL">${I.t("All")}</button>`
@@ -564,7 +574,7 @@ async function liveView() {
     view.querySelector("#lcat").innerHTML = [["", "All"], ...LIVE_CATS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]
       .filter(([c]) => !c || liveIndex.categories.some((x) => x.id === c)).map(([c, n]) => `<button class="chip ${st.cat === c ? "on" : ""}" data-cat="${c}">${I.t(n)}</button>`).join("");
     view.querySelectorAll("[data-cc]").forEach((b) => (b.onclick = () => { st.cc = b.dataset.cc; sessionStorage.setItem("liveCc2", st.cc); chips(); load(); }));
-    view.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => { st.cat = b.dataset.cat; sessionStorage.setItem("liveCat", st.cat); st.limit = 120; chips(); draw(); }));
+    view.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => { st.foot = false; st.cat = b.dataset.cat; sessionStorage.setItem("liveCat", st.cat); st.limit = 120; chips(); draw(); }));
     const sorted = [...liveIndex.countries].sort((a, b) => a.name.localeCompare(b.name));
     view.querySelector("#lmore").onclick = () => sheet(I.t("Country"), sorted.map((c) => ({ label: `${c.name} · ${c.n}`, on: c.code === st.cc, fn: () => {
       st.cc = c.code; sessionStorage.setItem("liveCc2", st.cc); top = quick(); chips(); load(); } })));
@@ -573,6 +583,25 @@ async function liveView() {
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
   const draw = () => {
     const q = st.q.toLowerCase();
+    const ft = view.querySelector("#lfoot");
+    if (st.foot) {
+      const shown = matches.filter((m) => !q || `${m.home} ${m.away} ${m.league}`.toLowerCase().includes(q));
+      ft.innerHTML = `<section class="row"><h2><button class="icon" id="lfback" aria-label="Back">‹</button> ${I.t("Live Football")} <small class="muted">${I.f("{1} live now", matches.filter((m) => m.status === "live").length)}</small></h2></section>`;
+      ft.querySelector("#lfback").onclick = () => { st.foot = false; draw(); };
+      view.querySelector("#lfav").innerHTML = "";
+      const g = view.querySelector("#lgrid");
+      g.innerHTML = shown.length ? shown.map(card).join("") : `<div class="empty" style="grid-column:1/-1"><b>${I.t("No matches right now")}</b><span class="muted">${I.t("Live games show here when they start.")}</span></div>`;
+      g.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => {
+        const m = shown[+b.dataset.m], live = shown.filter((x) => x.status === "live");
+        if (m.status === "live") livePlay(live.map(asCh), live.indexOf(m)); else toast(I.f("Starts at {1}", kick(m)));
+      }));
+      return;
+    }
+    const live = matches.filter((m) => m.status === "live").length;
+    const crests = [...new Set(matches.flatMap((m) => [m.homeLogo, m.awayLogo]).filter(Boolean))].slice(0, 5);
+    ft.innerHTML = matches.length && !q ? `<button class="fbanner" id="lfgo"><div>${live ? `<em>● ${I.f("{1} LIVE NOW", live)}</em>` : ""}<b>${I.t("Live Football")}</b><span>${I.t("Every match today, with live scores")}</span></div>
+      <div class="fcrests">${crests.map((c) => `<img src="${esc(c)}" alt="">`).join("")}</div><i>›</i></button>` : "";
+    ft.querySelector("#lfgo")?.addEventListener("click", () => { st.foot = true; draw(); window.scrollTo(0, 0); });
     const shown = list.filter((x) => (!st.cat || x.c.includes(st.cat) || (st.cat === "general" && !x.c.length)) && (!q || x.n.toLowerCase().includes(q)));
     const favs = Object.values(liveFav).filter((x) => x && x.id);
     const fv = view.querySelector("#lfav");
@@ -641,6 +670,7 @@ function livePlay(list, i) {
     const offline = () => { if (me !== LP || me.list[me.i] !== x) return; me.off = true; el.classList.remove("idle"); msg.style.display = ""; msg.innerHTML = `<b>${I.t("This channel is off air right now")}</b><button class="btn white" id="lskip">${I.t("Next channel")}</button>`; msg.querySelector("#lskip").onclick = () => el.querySelector("#lnext").click(); };
     // Straight from the channel when the browser allows it; otherwise through Movio's helper.
     const viaHelper = async () => {
+      if (x.u.startsWith("football:")) { const f = await fetch(`${HELPER}/football/stream/${x.u.slice(9)}`).then((r) => r.json()).catch(() => null); return f?.ok ? f.url : null; }
       const o = await fetch(`${HELPER}/live?u=${encodeURIComponent(x.u)}&r=${encodeURIComponent(x.r || "")}&a=${encodeURIComponent(x.a || "")}`).then((r) => r.json()).catch(() => null);
       return o?.ok ? o.url : null;
     };

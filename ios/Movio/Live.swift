@@ -73,6 +73,31 @@ struct LiveCard: View {
 
 private let liveCats = ["news", "sports", "movies", "entertainment", "music", "kids", "documentary", "religious", "general"]
 
+/// A football match from Movio's helper; plays like a channel ("football:" is swapped for a fresh stream when tuned).
+struct Match: Decodable, Identifiable {
+    let id: String
+    let league: String?
+    let home: String
+    let away: String
+    let homeLogo: String?
+    let awayLogo: String?
+    let status: String?
+    let startsAt: Double?
+    let score: String?
+    var live: Bool { status == "live" }
+    var time: String { let f = DateFormatter(); f.timeStyle = .short; return f.string(from: Date(timeIntervalSince1970: startsAt ?? 0)) }
+    func goals(_ i: Int) -> String {
+        guard let s = score, s.contains(where: \.isNumber) else { return "" }
+        let p = s.split(separator: "-"); return i < p.count ? p[i].trimmingCharacters(in: .whitespaces) : ""
+    }
+    var channel: Channel { Channel(id: "m\(id)", n: "\(home) vs \(away)", l: homeLogo, u: "football:\(id)", c: ["sports"]) }
+    static func list() async -> [Match]? {
+        struct R: Decodable { let list: [Match] }
+        guard let u = URL(string: "\(Store.helper)/football/list"), let (d, _) = try? await URLSession.shared.data(from: u) else { return nil }
+        return (try? JSONDecoder().decode(R.self, from: d))?.list
+    }
+}
+
 struct LiveView: View {
     @AppStorage("liveCc2") private var cc = "ALL"
     @AppStorage("liveCat") private var cat = ""
@@ -84,6 +109,8 @@ struct LiveView: View {
     @State private var picking = false
     @State private var playing: LiveRequest?
     @State private var limit = 120
+    @State private var matches: [Match] = []
+    @State private var football = false
     private let grid = [GridItem(.adaptive(minimum: 104), spacing: 10)]
 
     var body: some View {
@@ -97,6 +124,8 @@ struct LiveView: View {
                     }
                     .padding(.horizontal, 16)
                     chips(idx)
+                    if football { footballList } else {
+                    if !matches.isEmpty && query.isEmpty { footballBanner }
                     if !favs.isEmpty && query.isEmpty {
                         Text("Favourites").font(jakarta(19, .extrabold)).padding(.horizontal, 16).padding(.top, 4)
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -135,6 +164,7 @@ struct LiveView: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 10)
                         }
                     } else { ProgressView().tint(.violet).frame(maxWidth: .infinity).padding(.top, 40) }
+                    }
                 } else if failed {
                     VStack(spacing: 8) {
                         Text("Live TV is getting ready").font(jakarta(17, .bold))
@@ -147,6 +177,7 @@ struct LiveView: View {
         .background(Color.ink.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: L("Find a channel"))
+        .task { while !Task.isCancelled { if let m = await Match.list() { matches = m }; try? await Task.sleep(nanoseconds: 60_000_000_000) } }
         .task { if index == nil { index = await Live.get("index.json"); failed = index == nil } }
         .task(id: "\(cc)|\(index != nil)") {
             guard let idx = index else { return }
@@ -155,9 +186,86 @@ struct LiveView: View {
             list = await Live.get(cc == "ALL" ? "all.json" : "c/\(cc.lowercased()).json") ?? []
         }
         .onChange(of: cc) { _ in limit = 120 }
-        .onChange(of: cat) { _ in limit = 120 }
+        .onChange(of: cat) { _ in limit = 120; football = false }
         .sheet(isPresented: $picking) { countryPicker }
         .fullScreenCover(item: $playing) { LivePlayerView(request: $0) { favs = Live.favs } }
+    }
+
+    private var footballBanner: some View {
+        let live = matches.filter(\.live).count
+        let crests = matches.flatMap { [$0.homeLogo, $0.awayLogo] }.compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.prefix(3)
+        return Button { football = true } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if live > 0 {
+                        Text(verbatim: "● " + I18n.f("{1} LIVE NOW", live)).font(jakarta(11, .extrabold)).foregroundStyle(.white)
+                            .padding(.horizontal, 7).padding(.vertical, 3).background(Color(red: 0.9, green: 0.22, blue: 0.23), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    Text("Live Football").font(jakarta(22, .extrabold)).foregroundStyle(.white)
+                    Text("Every match today, with live scores").font(jakarta(13, .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: -10) {
+                    ForEach(Array(crests), id: \.self) { c in
+                        AsyncImage(url: URL(string: c)) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                            .padding(6).frame(width: 38, height: 38).background(Color(red: 0.11, green: 0.16, blue: 0.13), in: Circle())
+                    }
+                }
+                Text("›").font(jakarta(28, .bold)).foregroundStyle(.white)
+            }
+            .padding(18).frame(maxWidth: .infinity)
+            .background(LinearGradient(colors: [Color(red: 0.05, green: 0.42, blue: 0.23), Color(red: 0.04, green: 0.24, blue: 0.16), Color(red: 0.06, green: 0.08, blue: 0.09)], startPoint: .leading, endPoint: .trailing),
+                        in: RoundedRectangle(cornerRadius: 20))
+        }
+        .buttonStyle(PressStyle()).padding(.horizontal, 16).padding(.top, 6)
+    }
+
+    private var footballList: some View {
+        let q = query.lowercased()
+        let shown = matches.filter { q.isEmpty || "\($0.home) \($0.away) \($0.league ?? "")".lowercased().contains(q) }
+        let live = shown.filter(\.live)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Button { football = false } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).foregroundStyle(.white).frame(width: 34, height: 34).background(Color.white.opacity(0.12), in: Circle()) }
+                Text("Live Football").font(jakarta(19, .extrabold))
+                Text(verbatim: I18n.f("{1} live now", live.count)).font(jakarta(13, .semibold)).foregroundStyle(Color.muted)
+            }
+            .padding(.horizontal, 16).padding(.top, 4)
+            if shown.isEmpty {
+                VStack(spacing: 8) {
+                    Text("No matches right now").font(jakarta(17, .bold))
+                    Text("Live games show here when they start.").font(jakarta(14)).foregroundStyle(Color.muted)
+                }.frame(maxWidth: .infinity).padding(.top, 50)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
+                ForEach(shown) { m in
+                    Button { if m.live, let i = live.firstIndex(where: { $0.id == m.id }) { playing = LiveRequest(list: live.map(\.channel), i: i) } } label: { matchCard(m) }
+                        .buttonStyle(PressStyle()).disabled(!m.live)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func matchCard(_ m: Match) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(verbatim: m.league ?? "").font(jakarta(11, .bold)).foregroundStyle(Color.muted).lineLimit(1)
+                Spacer()
+                if m.live { Text("LIVE").font(jakarta(10, .extrabold)).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 0.9, green: 0.22, blue: 0.23), in: RoundedRectangle(cornerRadius: 6)) }
+            }
+            ForEach(0..<2, id: \.self) { i in
+                HStack(spacing: 10) {
+                    AsyncImage(url: URL(string: (i == 0 ? m.homeLogo : m.awayLogo) ?? "")) { $0.resizable().scaledToFit() } placeholder: { Color.clear }.frame(width: 24, height: 24)
+                    Text(verbatim: i == 0 ? m.home : m.away).font(jakarta(14, .bold)).foregroundStyle(.white).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if m.live { Text(verbatim: m.goals(i)).font(jakarta(16, .extrabold)).foregroundStyle(.white) }
+                }
+            }
+            if !m.live { Text(verbatim: I18n.f("Starts at {1}", m.time)).font(jakarta(12, .semibold)).foregroundStyle(Color.muted) }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func chips(_ idx: Live.Index) -> some View {
@@ -279,7 +387,11 @@ final class LivePlayer: ObservableObject {
         Task {
             var url: URL?
             var headers: [String: String] = [:]
-            if !helper {
+            if ch.u.hasPrefix("football:") {
+                if let u = URL(string: "\(Store.helper)/football/stream/\(ch.u.dropFirst(9))"),
+                   let (d, _) = try? await URLSession.shared.data(from: u),
+                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let s = o["url"] as? String { url = URL(string: s) }
+            } else if !helper {
                 url = URL(string: ch.u)
                 if let r = ch.r { headers["Referer"] = r }
                 if let a = ch.a { headers["User-Agent"] = a }
