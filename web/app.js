@@ -718,7 +718,9 @@ function livePlay(list, i) {
     const timer = setTimeout(() => { if (v.readyState < 2) offline(); }, 20000);
     v.addEventListener("playing", () => clearTimeout(timer), { once: true });
     const viaProxy = async () => { const u = await viaHelper(); if (u && me === LP && me.list[me.i] === x) attempt(u, offline); else offline(); };
-    if (direct) attempt(x.u, viaProxy); else viaProxy();
+    // strmfree football: chunks straight from TikTok's CDN (unwrapped here); iPhones, or if that fails, get them through Movio's helper.
+    if (x.unwrap) { const viaSeg = () => attempt(x.u + "&seg=1", offline); /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && appleHls()) ? viaSeg() : attempt(x.u, viaSeg); }
+    else if (direct) attempt(x.u, viaProxy); else viaProxy();
   };
   me.keys = (e) => {
     if (me !== LP) return;

@@ -406,6 +406,16 @@ export default {
           headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
       }
       if (p === "/hls") return hls(req, env, url);
+      // A video chunk from TikTok's CDN (where strmfree keeps its football), unwrapped: for browsers that won't fetch it themselves (iPhone).
+      if (p === "/seg") {
+        const u = url.searchParams.get("u") || "";
+        if (!/^https:\/\/[a-z0-9.-]+\.(tiktok\.com|tiktokcdn\.com|tiktokcdn-us\.com|ibytedtos\.com|byteoversea\.com)\//.test(u)) return new Response("no", { status: 403, headers: CORS });
+        const r = await fetch(u, { headers: { "User-Agent": UA } });
+        let buf = await r.arrayBuffer();
+        const b = new Uint8Array(buf);
+        if (b[0] !== 0x47) for (let i = 1; i < Math.min(b.length - 376, 8192); i++) if (b[i] === 0x47 && b[i + 188] === 0x47 && b[i + 376] === 0x47) { buf = buf.slice(i); break; }
+        return new Response(buf, { status: r.status, headers: { ...CORS, "Content-Type": "video/mp2t", "Cache-Control": "public, max-age=3600" } });
+      }
       // Sync between devices: a short link code names a shared record.
       if (p === "/sync/new" && req.method === "POST") {
         for (let i = 0; i < 5; i++) {
