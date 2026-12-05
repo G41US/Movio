@@ -8,7 +8,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 
 /**
- * Some anime hosts disguise each video segment as an image: a small fake PNG sits in front of the
+ * Some hosts (anime, live football) disguise each video segment as an image: a small fake PNG or WebP sits in front of the
  * real MPEG-TS data. The player can't recognise that, so this cuts the fake header off and hands
  * the player plain video. Everything else passes through untouched.
  */
@@ -18,7 +18,8 @@ class UnwrapDataSource(private val upstream: DataSource) : DataSource {
         /** Bytes of fake image before the video in [buf] (first [n] bytes of a file), or 0. */
         fun fakeHeaderLength(buf: ByteArray, n: Int): Int {
             val png = n >= 8 && buf[0] == 0x89.toByte() && buf[1] == 'P'.code.toByte() && buf[2] == 'N'.code.toByte() && buf[3] == 'G'.code.toByte()
-            if (!png) return 0
+            val webp = n >= 12 && String(buf, 0, 4, Charsets.ISO_8859_1) == "RIFF" && String(buf, 8, 4, Charsets.ISO_8859_1) == "WEBP"
+            if (!png && !webp) return 0
             // MPEG-TS packets are 188 bytes, each starting with 0x47: start where three line up.
             return (0 until n).firstOrNull { i -> (0 until 3).all { k -> val p = i + 188 * k; p < n && buf[p] == 0x47.toByte() } } ?: 0
         }

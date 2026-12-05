@@ -7,6 +7,28 @@ const PARTY = "https://vidsrc.party";
 const CLUB = "https://moviesapi.to";
 const CLUB_KEY = "3a67e8866ae1d2bb9e81fe7f73315a56eb3bdf5e3e755c7554c8be6910aa6b13";
 
+// goalzuzu's event list (football only), kept for five minutes: each event's strmfree embed page, if it has one.
+async function footballEvents(ctx) {
+  const key = new Request("https://cache.movio/goalzuzu-events");
+  const hit = await caches.default.match(key);
+  if (hit) return hit.json();
+  const home = await fetch("https://goalzuzu.com/", { headers: { "User-Agent": UA } }).then((x) => x.text()).catch(() => "");
+  const nonce = home.match(/"nonce":"([^"]+)"/)?.[1];
+  const r = nonce ? await fetch("https://goalzuzu.com/wp-admin/admin-ajax.php", { method: "POST", headers: { "User-Agent": UA, Referer: "https://goalzuzu.com/", "Content-Type": "application/x-www-form-urlencoded" }, body: `action=goalstream_fetch&nonce=${nonce}` }).then((x) => x.json()).catch(() => null) : null;
+  const list = Object.values(r?.data || {}).flat().filter((e) => e.sport_category === "soccer")
+    .map((e) => ({ match: e.match, embed: (e.channels || []).find((c) => /strmfree\./.test(c)) })).filter((e) => e.embed);
+  if (r) ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(list), { headers: { "Cache-Control": "max-age=300" } })));
+  return list;
+}
+/** "Coventry City vs Manchester United" is the same game as home "Manchester United", away "Coventry City" (names differ a little between sites). */
+function sameMatch(title, home, away) {
+  const words = (s) => new Set(s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["afc", "fc", "cf", "club", "the", "and", "city", "united", "real", "sporting"].includes(w)));
+  const [a, b] = title.split(/\s+vs\.?\s+/i);
+  if (!b) return false;
+  const hit = (x, y) => { const X = words(x), Y = words(y); return [...X].some((w) => Y.has(w)) || (X.size === 0 && x.toLowerCase() === y.toLowerCase()); };
+  return (hit(a, home) && hit(b, away)) || (hit(a, away) && hit(b, home));
+}
+
 // Stream links are signed so this helper can't be used as an open proxy.
 async function sign(env, text) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode("movio:" + (env.TMDB_KEY || "x")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -279,6 +301,19 @@ export default {
         const u = t?.data?.proxyUrl;
         if (!u) return json200({ ok: false });
         return json200({ ok: true, url: await hlsLink(env, url.origin, new URL(u, A4F).toString(), ref) });
+      }
+      // A match's streams: arena4football's, plus the strmfree page for it (from goalzuzu's list) if there is one.
+      if (p.startsWith("/football/streams/")) {
+        const A4F = "https://arena4football.com", id = encodeURIComponent(p.split("/")[3] || "");
+        const home = url.searchParams.get("home") || "", away = url.searchParams.get("away") || "";
+        const arena = (async () => {
+          const ref = `${A4F}/match/${id}`;
+          const t = await fetch(`${A4F}/d/a?action=ticket&matchId=${id}`, { headers: { "User-Agent": UA, Referer: ref, Origin: A4F, "Sec-Fetch-Site": "same-origin" } }).then((x) => x.json()).catch(() => null);
+          return t?.data?.proxyUrl ? [{ label: "720p", url: await hlsLink(env, url.origin, new URL(t.data.proxyUrl, A4F).toString(), ref) }] : [];
+        })();
+        // strmfree turns away this helper, so the app opens its page itself (see the Android player).
+        const sf = (await footballEvents(ctx).catch(() => [])).find((e) => sameMatch(e.match, home, away))?.embed || null;
+        return json200({ ok: true, sf, streams: await arena.catch(() => []) });
       }
       // Anime: a TMDB title/episode → its AniList id and episode (what the anime players go by). {anime:false} if it isn't anime.
       if (p.startsWith("/animemap/")) {
