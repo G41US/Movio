@@ -84,6 +84,7 @@ struct Match: Decodable, Identifiable {
     let status: String?
     let startsAt: Double?
     let score: String?
+    let minute: String?
     var live: Bool { status == "live" }
     var time: String { let f = DateFormatter(); f.timeStyle = .short; return f.string(from: Date(timeIntervalSince1970: startsAt ?? 0)) }
     func goals(_ i: Int) -> String {
@@ -252,6 +253,7 @@ struct LiveView: View {
             HStack {
                 Text(verbatim: m.league ?? "").font(jakarta(11, .bold)).foregroundStyle(Color.muted).lineLimit(1)
                 Spacer()
+                if m.live, let mn = m.minute, !mn.isEmpty { Text(verbatim: mn).font(jakarta(12, .extrabold)).foregroundStyle(Color(red: 0.9, green: 0.22, blue: 0.23)) }
                 if m.live { Text("LIVE").font(jakarta(10, .extrabold)).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 0.9, green: 0.22, blue: 0.23), in: RoundedRectangle(cornerRadius: 6)) }
             }
             ForEach(0..<2, id: \.self) { i in

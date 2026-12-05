@@ -733,3 +733,4 @@ h2 { font-weight: 700; }
 .mcard small{font-size:12px;font-weight:600;opacity:.7}
 #lfoot h2{display:flex;align-items:center;gap:8px}#lfoot h2 small{font-size:13px;font-weight:500}
 .lgrid.mgrid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr)) !important}
+.mtop .mmin{color:#e5383b;font-size:12px;font-weight:800;opacity:1}

@@ -64,7 +64,7 @@ import java.net.URL
 
 /** A free-to-air channel (from iptv-org; Movio's lists keep only ones that answered in the last check). */
 data class Match(val id: String, val league: String, val home: String, val away: String, val homeLogo: String?, val awayLogo: String?,
-                 val live: Boolean, val startsAt: Long, val score: String) {
+                 val live: Boolean, val startsAt: Long, val score: String, val minute: String = "") {
     val time: String get() = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(startsAt * 1000))
     /** Plays like a channel; the "football:" link is swapped for a fresh stream when it's tuned. */
     val channel get() = Channel("m$id", "$home vs $away", homeLogo, "football:$id", listOf("sports"), null, null)
@@ -107,6 +107,7 @@ fun MatchCard(m: Match, modifier: Modifier, onClick: () -> Unit) {
         .onFocusChanged { on = it.hasFocus }.tappableCard(RoundedCornerShape(16.dp), onClick).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(m.league, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (on) Ink.copy(alpha = .6f) else Muted, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (m.live && m.minute.isNotEmpty()) Text(m.minute, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = if (on) Ink else Color(0xFFE5383B), style = jakarta(), modifier = Modifier.padding(end = 6.dp))
             if (m.live) Text("LIVE", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta(),
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE5383B)).padding(horizontal = 6.dp, vertical = 2.dp))
         }
@@ -117,7 +118,7 @@ fun MatchCard(m: Match, modifier: Modifier, onClick: () -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 // TV: no scores, so full team names fit (wrapping if needed).
                 Text(name, fontSize = if (tv) 13.sp else 14.sp, fontWeight = FontWeight.Bold, color = ink, style = jakarta(), maxLines = if (tv) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (m.live && !tv) Text(m.score.split("-").getOrNull(i)?.trim().orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ink, style = jakarta())
+                if (m.live) Text(m.score.split("-").getOrNull(i)?.trim().orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ink, style = jakarta())
             }
         }
         if (!m.live) { Spacer(Modifier.height(6.dp)); Text(tf("Starts at {1}", m.time), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink.copy(alpha = .6f) else Soft, style = jakarta()) }
@@ -222,7 +223,7 @@ object Live {
             val a = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("list")
             (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
                 Match(o.getString("id"), o.optString("league"), o.optString("home"), o.optString("away"), o.optString("homeLogo").ifBlank { null },
-                    o.optString("awayLogo").ifBlank { null }, o.optString("status") == "live", o.optLong("startsAt"), o.optString("score").takeIf { it.any(Char::isDigit) }.orEmpty())
+                    o.optString("awayLogo").ifBlank { null }, o.optString("status") == "live", o.optLong("startsAt"), o.optString("score").takeIf { it.any(Char::isDigit) }.orEmpty(), o.optString("minute"))
             }
         }.getOrNull()
     }
