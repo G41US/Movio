@@ -716,7 +716,7 @@ h2 { font-weight: 700; }
 }
 
 /* Live football */
-.fbanner{display:flex;align-items:center;gap:16px;width:100%;margin:18px 0 6px;padding:22px 24px;border-radius:20px;border:1px solid var(--edge,rgba(255,255,255,.08));background:linear-gradient(110deg,#0e6b3a,#0b3d2a 55%,#101418);color:#fff;text-align:left;cursor:pointer}
+.fbanner{display:flex;align-items:center;gap:16px;width:calc(100% - 32px);margin:18px 16px 6px;padding:22px 24px;border-radius:20px;border:1px solid var(--edge,rgba(255,255,255,.08));background:linear-gradient(110deg,#0e6b3a,#0b3d2a 55%,#101418);color:#fff;text-align:left;cursor:pointer}
 .fbanner>div:first-child{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .fbanner em{font-style:normal;font-size:12px;font-weight:800;background:#e5383b;border-radius:6px;padding:3px 8px;margin-bottom:4px}
 .fbanner b{font-size:26px;font-weight:800}.fbanner span{font-size:14px;font-weight:600;opacity:.8}
@@ -730,3 +730,4 @@ h2 { font-weight: 700; }
 .mteam b{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mteam strong{font-size:16px;font-weight:800}
 .mcard small{font-size:12px;font-weight:600;opacity:.7}
 #lfoot h2{display:flex;align-items:center;gap:8px}#lfoot h2 small{font-size:13px;font-weight:500}
+.lgrid.mgrid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr)) !important}

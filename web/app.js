@@ -590,6 +590,7 @@ async function liveView() {
       ft.querySelector("#lfback").onclick = () => { st.foot = false; draw(); };
       view.querySelector("#lfav").innerHTML = "";
       const g = view.querySelector("#lgrid");
+      g.classList.add("mgrid");
       g.innerHTML = shown.length ? shown.map(card).join("") : `<div class="empty" style="grid-column:1/-1"><b>${I.t("No matches right now")}</b><span class="muted">${I.t("Live games show here when they start.")}</span></div>`;
       g.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => {
         const m = shown[+b.dataset.m], live = shown.filter((x) => x.status === "live");
@@ -608,6 +609,7 @@ async function liveView() {
     fv.innerHTML = favs.length && !q ? `<section class="row"><h2>${I.t("Favourites")}</h2><div class="scroll lfavs">${favs.map((x, i) => `<button class="ltile" data-f="${i}"><div class="lpic">${x.l ? `<img src="${esc(x.l)}" alt="">` : `<b>${esc(x.n.slice(0, 2))}</b>`}</div><span class="lname" data-raw>${esc(x.n)}</span></button>`).join("")}</div></section>` : "";
     fv.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => livePlay(favs, +b.dataset.f)));
     const g = view.querySelector("#lgrid");
+    g.classList.remove("mgrid");
     // Big lists (All has thousands) come in steps.
     g.innerHTML = shown.length ? shown.slice(0, st.limit).map(tile).join("") + (shown.length > st.limit ? `<div class="more" style="grid-column:1/-1"><button class="btn glass" id="lmorech">${I.f("Show more ({1} left)", shown.length - st.limit)}</button></div>` : "")
       : `<div class="empty" style="grid-column:1/-1"><b>${I.t("No channels here")}</b><span class="muted">${I.t("Try another country or category.")}</span></div>`;
