@@ -66,9 +66,8 @@ data class Match(val id: String, val league: String, val home: String, val away:
 
 /** A match: both crests, names, and the score (live) or kick-off time. */
 @Composable
-fun MatchCard(m: Match, onClick: () -> Unit) {
-    val tv = LocalTv.current
-    Column(Modifier.width(if (tv) 300.dp else 250.dp).clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, Edge, RoundedCornerShape(16.dp))
+fun MatchCard(m: Match, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, Edge, RoundedCornerShape(16.dp))
         .tappableCard(RoundedCornerShape(16.dp), onClick).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(m.league, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Muted, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -239,19 +238,8 @@ fun LiveScreen() {
                 Box(Modifier.bleed(Gutter, GutterEnd)) {
                     LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { Chip(t("All"), cat.isEmpty()) { cat = "" } }
+                        item { Chip(t("Football"), cat == "football") { cat = "football" } }
                         items(LIVE_CATS.filter { it in idx.cats }, key = { it }) { c -> Chip(t(c.replaceFirstChar { it.uppercase() }), cat == c) { cat = c } }
-                    }
-                }
-                if (matches.isNotEmpty() && query.isBlank()) {
-                    Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle("Football") }
-                    Box(Modifier.bleed(Gutter, GutterEnd)) {
-                        LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(matches, key = { "m" + it.id }) { m -> MatchCard(m) {
-                                val live = matches.filter { it.live }
-                                if (m.live) Live.play(ctx, live.map { it.channel }, live.indexOf(m))
-                                else android.widget.Toast.makeText(ctx, tf("Starts at {1}", m.time), android.widget.Toast.LENGTH_SHORT).show()
-                            } }
-                        }
                     }
                 }
                 if (favs.isNotEmpty() && query.isBlank()) {
@@ -265,7 +253,16 @@ fun LiveScreen() {
             }
         }
         val l = list
-        if (l == null) items(8) { Box(Modifier.aspectRatio(16f / 10f).shimmer(RoundedCornerShape(16.dp))) }
+        if (cat == "football") {
+            val q = query.trim().lowercase()
+            val shown = matches.filter { q.isEmpty() || "${it.home} ${it.away} ${it.league}".lowercase().contains(q) }
+            if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Message("No matches right now", "Live games show here when they start.") }
+            else items(shown, key = { "m" + it.id }) { m -> MatchCard(m, Modifier.fillMaxWidth()) {
+                val live = shown.filter { it.live }
+                if (m.live) Live.play(ctx, live.map { it.channel }, live.indexOf(m))
+                else android.widget.Toast.makeText(ctx, tf("Starts at {1}", m.time), android.widget.Toast.LENGTH_SHORT).show()
+            } }
+        } else if (l == null) items(8) { Box(Modifier.aspectRatio(16f / 10f).shimmer(RoundedCornerShape(16.dp))) }
         else {
             val q = query.trim().lowercase()
             val shown = l.filter { (cat.isEmpty() || it.cats.contains(cat) || (cat == "general" && it.cats.isEmpty())) && (q.isEmpty() || it.name.lowercase().contains(q)) }
