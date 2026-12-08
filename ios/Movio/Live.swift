@@ -92,6 +92,29 @@ struct Match: Decodable, Identifiable {
         let p = s.split(separator: "-"); return i < p.count ? p[i].trimmingCharacters(in: .whitespaces) : ""
     }
     var channel: Channel { Channel(id: "m\(id)", n: "\(home) vs \(away)", l: homeLogo, u: "football:\(id)", c: ["sports"]) }
+    /// Other live sports (NBA, NFL, NHL, MMA, F1…) as match cards: the id is the game's page.
+    static func sports() async -> [Match]? {
+        struct E: Decodable { let url: String; let sport: String?; let home: String; let away: String; let live: Bool?; let status: String?; let startsAt: Double? }
+        struct R: Decodable { let list: [E] }
+        guard let u = URL(string: "\(Store.helper)/sports/list"), let (d, _) = try? await URLSession.shared.data(from: u),
+              let l = (try? JSONDecoder().decode(R.self, from: d))?.list else { return nil }
+        return l.map { Match(id: $0.url, league: $0.sport, home: $0.home, away: $0.away, homeLogo: nil, awayLogo: nil, status: $0.live == true ? "live" : "scheduled",
+                             startsAt: $0.startsAt, score: nil, minute: $0.status) }
+            .sorted { ($0.live ? 0 : 1, $0.startsAt ?? 0) < ($1.live ? 0 : 1, $1.startsAt ?? 0) }
+    }
+    /// A match's streams, best first: strmfree's (via Movio's Supabase function, chunks through the helper), then the helper's own.
+    static func streams(_ m: Match) async -> [(label: String, url: String)] {
+        let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
+        let path = m.id.hasPrefix("http") ? "sports/streams?u=\(enc(m.id))" : "football/streams/\(m.id)?home=\(enc(m.home))&away=\(enc(m.away))"
+        struct S: Decodable { let label: String; let url: String }
+        struct R: Decodable { let sf: String?; let streams: [S]? }
+        guard let u = URL(string: "\(Store.helper)/\(path)"), let (d, _) = try? await URLSession.shared.data(from: u),
+              let r = try? JSONDecoder().decode(R.self, from: d) else { return [] }
+        var sf: [S] = []
+        if let e = r.sf, let su = URL(string: "https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf?embed=\(enc(e))"),
+           let (sd, _) = try? await URLSession.shared.data(from: su) { sf = (try? JSONDecoder().decode([S].self, from: sd)) ?? [] }
+        return sf.map { ($0.label, $0.url + "&seg=1") } + (r.streams ?? []).map { ($0.label, $0.url) }
+    }
     static func list() async -> [Match]? {
         struct R: Decodable { let list: [Match] }
         guard let u = URL(string: "\(Store.helper)/football/list"), let (d, _) = try? await URLSession.shared.data(from: u) else { return nil }
@@ -111,7 +134,11 @@ struct LiveView: View {
     @State private var playing: LiveRequest?
     @State private var limit = 120
     @State private var matches: [Match] = []
-    @State private var football = false
+    /// "football" or "sports" while one of those pages is open.
+    @State private var page: String?
+    @State private var games: [Match] = []
+    @State private var choosing: Match?
+    @State private var streams: [(label: String, url: String)] = []
     private let grid = [GridItem(.adaptive(minimum: 104), spacing: 10)]
 
     var body: some View {
@@ -125,8 +152,15 @@ struct LiveView: View {
                     }
                     .padding(.horizontal, 16)
                     chips(idx)
-                    if football { footballList } else {
-                    if !matches.isEmpty && query.isEmpty { footballBanner }
+                    if page != nil { footballList } else {
+                    if !matches.isEmpty && query.isEmpty {
+                        banner(matches, "Live Football", "Every match today, with live scores", "football",
+                               [Color(red: 0.05, green: 0.42, blue: 0.23), Color(red: 0.04, green: 0.24, blue: 0.16), Color(red: 0.06, green: 0.08, blue: 0.09)])
+                    }
+                    if !games.isEmpty && query.isEmpty {
+                        banner(games, "Live Sports", "NBA, NFL, NHL, MMA, boxing, F1 and more", "sports",
+                               [Color(red: 0.12, green: 0.31, blue: 0.66), Color(red: 0.09, green: 0.19, blue: 0.42), Color(red: 0.06, green: 0.08, blue: 0.09)])
+                    }
                     if !favs.isEmpty && query.isEmpty {
                         Text("Favourites").font(jakarta(19, .extrabold)).padding(.horizontal, 16).padding(.top, 4)
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -179,6 +213,16 @@ struct LiveView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: L("Find a channel"))
         .task { while !Task.isCancelled { if let m = await Match.list() { matches = m }; try? await Task.sleep(nanoseconds: 60_000_000_000) } }
+        .task { while !Task.isCancelled { if let g = await Match.sports() { games = g }; try? await Task.sleep(nanoseconds: 60_000_000_000) } }
+        .task(id: choosing?.id) { if let m = choosing { streams = []; streams = await Match.streams(m); if streams.isEmpty { choosing = nil } } }
+        .confirmationDialog(choosing.map { "\($0.home) vs \($0.away)" } ?? "", isPresented: Binding(get: { choosing != nil && !streams.isEmpty }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
+            ForEach(Array(streams.enumerated()), id: \.offset) { i, st in
+                Button(I18n.f("Stream {1}", i + 1) + " · " + st.label) {
+                    if let m = choosing { playing = LiveRequest(list: [Channel(id: "m\(m.id)", n: "\(m.home) vs \(m.away)", l: m.homeLogo, u: st.url, c: ["sports"])], i: 0) }
+                    choosing = nil
+                }
+            }
+        }
         .task { if index == nil { index = await Live.get("index.json"); failed = index == nil } }
         .task(id: "\(cc)|\(index != nil)") {
             guard let idx = index else { return }
@@ -187,23 +231,23 @@ struct LiveView: View {
             list = await Live.get(cc == "ALL" ? "all.json" : "c/\(cc.lowercased()).json") ?? []
         }
         .onChange(of: cc) { _ in limit = 120 }
-        .onChange(of: cat) { _ in limit = 120; football = false }
+        .onChange(of: cat) { _ in limit = 120; page = nil }
         .sheet(isPresented: $picking) { countryPicker }
         .fullScreenCover(item: $playing) { LivePlayerView(request: $0) { favs = Live.favs } }
     }
 
-    private var footballBanner: some View {
+    private func banner(_ matches: [Match], _ title: LocalizedStringKey, _ sub: LocalizedStringKey, _ to: String, _ colors: [Color]) -> some View {
         let live = matches.filter(\.live).count
         let crests = matches.flatMap { [$0.homeLogo, $0.awayLogo] }.compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.prefix(3)
-        return Button { football = true } label: {
+        return Button { page = to } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     if live > 0 {
                         Text(verbatim: "● " + I18n.f("{1} LIVE NOW", live)).font(jakarta(11, .extrabold)).foregroundStyle(.white)
                             .padding(.horizontal, 7).padding(.vertical, 3).background(Color(red: 0.9, green: 0.22, blue: 0.23), in: RoundedRectangle(cornerRadius: 6))
                     }
-                    Text("Live Football").font(jakarta(22, .extrabold)).foregroundStyle(.white)
-                    Text("Every match today, with live scores").font(jakarta(13, .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                    Text(title).font(jakarta(22, .extrabold)).foregroundStyle(.white)
+                    Text(sub).font(jakarta(13, .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: -10) {
@@ -215,7 +259,7 @@ struct LiveView: View {
                 Text("›").font(jakarta(28, .bold)).foregroundStyle(.white)
             }
             .padding(18).frame(maxWidth: .infinity)
-            .background(LinearGradient(colors: [Color(red: 0.05, green: 0.42, blue: 0.23), Color(red: 0.04, green: 0.24, blue: 0.16), Color(red: 0.06, green: 0.08, blue: 0.09)], startPoint: .leading, endPoint: .trailing),
+            .background(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing),
                         in: RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(PressStyle()).padding(.horizontal, 16).padding(.top, 6)
@@ -223,12 +267,12 @@ struct LiveView: View {
 
     private var footballList: some View {
         let q = query.lowercased()
-        let shown = matches.filter { q.isEmpty || "\($0.home) \($0.away) \($0.league ?? "")".lowercased().contains(q) }
+        let shown = (page == "sports" ? games : matches).filter { q.isEmpty || "\($0.home) \($0.away) \($0.league ?? "")".lowercased().contains(q) }
         let live = shown.filter(\.live)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Button { football = false } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).foregroundStyle(.white).frame(width: 34, height: 34).background(Color.white.opacity(0.12), in: Circle()) }
-                Text("Live Football").font(jakarta(19, .extrabold))
+                Button { page = nil } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).foregroundStyle(.white).frame(width: 34, height: 34).background(Color.white.opacity(0.12), in: Circle()) }
+                Text(page == "sports" ? "Live Sports" : "Live Football").font(jakarta(19, .extrabold))
                 Text(verbatim: I18n.f("{1} live now", live.count)).font(jakarta(13, .semibold)).foregroundStyle(Color.muted)
             }
             .padding(.horizontal, 16).padding(.top, 4)
@@ -240,7 +284,7 @@ struct LiveView: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
                 ForEach(shown) { m in
-                    Button { if m.live, let i = live.firstIndex(where: { $0.id == m.id }) { playing = LiveRequest(list: live.map(\.channel), i: i) } } label: { matchCard(m) }
+                    Button { if m.live { choosing = m } } label: { matchCard(m) }
                         .buttonStyle(PressStyle()).disabled(!m.live)
                 }
             }
@@ -258,7 +302,9 @@ struct LiveView: View {
             }
             ForEach(0..<2, id: \.self) { i in
                 HStack(spacing: 10) {
-                    AsyncImage(url: URL(string: (i == 0 ? m.homeLogo : m.awayLogo) ?? "")) { $0.resizable().scaledToFit() } placeholder: { Color.clear }.frame(width: 24, height: 24)
+                    if m.homeLogo != nil || m.awayLogo != nil {
+                        AsyncImage(url: URL(string: (i == 0 ? m.homeLogo : m.awayLogo) ?? "")) { $0.resizable().scaledToFit() } placeholder: { Color.clear }.frame(width: 24, height: 24)
+                    }
                     Text(verbatim: i == 0 ? m.home : m.away).font(jakarta(14, .bold)).foregroundStyle(.white).lineLimit(1)
                     Spacer(minLength: 4)
                     if m.live { Text(verbatim: m.goals(i)).font(jakarta(16, .extrabold)).foregroundStyle(.white) }

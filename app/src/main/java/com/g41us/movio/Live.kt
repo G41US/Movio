@@ -70,22 +70,22 @@ data class Match(val id: String, val league: String, val home: String, val away:
     val channel get() = Channel("m$id", "$home vs $away", homeLogo, "football:$id", listOf("sports"), null, null)
 }
 
-/** The big way into football: live count and a strip of crests from today's games. */
+/** The big way into football (or other sports): live count and a strip of crests from today's games. */
 @Composable
-fun FootballBanner(matches: List<Match>, onClick: () -> Unit) {
+fun FootballBanner(matches: List<Match>, title: String, sub: String, colors: List<Color> = listOf(Color(0xFF0E6B3A), Color(0xFF0B3D2A), Color(0xFF101418)), onClick: () -> Unit) {
     val tv = LocalTv.current
     val live = matches.count { it.live }
     var on by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(if (tv) 170.dp else 132.dp).clip(RoundedCornerShape(20.dp))
-        .background(if (on) Brush.linearGradient(listOf(Color.White, Color.White)) else Brush.linearGradient(listOf(Color(0xFF0E6B3A), Color(0xFF0B3D2A), Color(0xFF101418))))
+        .background(if (on) Brush.linearGradient(listOf(Color.White, Color.White)) else Brush.linearGradient(colors))
         .border(1.dp, Edge, RoundedCornerShape(20.dp)).onFocusChanged { on = it.hasFocus }.tappableCard(RoundedCornerShape(20.dp), onClick).padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (live > 0) Text(tf("● {1} LIVE NOW", live), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta(),
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE5383B)).padding(horizontal = 8.dp, vertical = 3.dp))
             Spacer(Modifier.height(8.dp))
-            Text(t("Live Football"), fontSize = if (tv) 30.sp else 24.sp, fontWeight = FontWeight.ExtraBold, color = if (on) Ink else Color.White, style = jakarta())
-            Text(t("Every match today, with live scores"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink.copy(alpha = .65f) else Soft, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = if (tv) 30.sp else 24.sp, fontWeight = FontWeight.ExtraBold, color = if (on) Ink else Color.White, style = jakarta())
+            Text(sub, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink.copy(alpha = .65f) else Soft, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val crests = matches.flatMap { listOfNotNull(it.homeLogo, it.awayLogo) }.distinct().take(if (tv) 6 else 3)
         Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
@@ -114,8 +114,10 @@ fun MatchCard(m: Match, modifier: Modifier, onClick: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         listOf(m.home to m.homeLogo, m.away to m.awayLogo).forEachIndexed { i, (name, logo) ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                Box(Modifier.size(26.dp)) { if (logo != null) NetImage(logo, null, modifier = Modifier.fillMaxSize()) }
-                Spacer(Modifier.width(10.dp))
+                if (m.homeLogo != null || m.awayLogo != null) {
+                    Box(Modifier.size(26.dp)) { if (logo != null) NetImage(logo, null, modifier = Modifier.fillMaxSize()) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 // TV: no scores, so full team names fit (wrapping if needed).
                 Text(name, fontSize = if (tv) 13.sp else 14.sp, fontWeight = FontWeight.Bold, color = ink, style = jakarta(), maxLines = if (tv) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (m.live) Text(m.score.split("-").getOrNull(i)?.trim().orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ink, style = jakarta())
@@ -231,13 +233,25 @@ object Live {
     /** One way to watch a match: a playlist, and the page it must look like it's coming from (strmfree only). */
     data class Stream(val label: String, val url: String, val referrer: String?)
 
+    /** Today's other sports (buffstreams via Movio's helper), as match cards: id is the game's page. */
+    suspend fun sports(): List<Match>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = URL("$HELPER/sports/list").openConnection() as HttpURLConnection
+            c.connectTimeout = 8000; c.readTimeout = 15000
+            val a = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("list")
+            (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+                Match(o.getString("url"), o.optString("sport"), o.optString("home"), o.optString("away"), null, null, o.optBoolean("live"), o.optLong("startsAt"), "", o.optString("status"))
+            }.sortedWith(compareBy({ !it.live }, { it.startsAt }))
+        }.getOrNull()
+    }
+
     /** A match's streams, best first: strmfree's (1080p, 4K, 720p; opened from this device, since it turns Movio's helper away), then arena4football's 720p. */
     suspend fun streams(m: Match): List<Stream> = withContext(Dispatchers.IO) {
         val get = { u: String, ref: String? -> (URL(u).openConnection() as HttpURLConnection).run {
             connectTimeout = 8000; readTimeout = 10000; setRequestProperty("User-Agent", UA_LIVE); ref?.let { setRequestProperty("Referer", it) }
             inputStream.bufferedReader().use { it.readText() } } }
         val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
-        val o = runCatching { JSONObject(get("$HELPER/football/streams/${m.id}?home=${enc(m.home)}&away=${enc(m.away)}", null)) }.getOrNull() ?: return@withContext emptyList()
+        val o = runCatching { JSONObject(get(if (m.id.startsWith("http")) "$HELPER/sports/streams?u=${enc(m.id)}" else "$HELPER/football/streams/${m.id}?home=${enc(m.home)}&away=${enc(m.away)}", null)) }.getOrNull() ?: return@withContext emptyList()
         val arena = o.optJSONArray("streams")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { s -> Stream(s.optString("label"), s.getString("url"), null) } } }.orEmpty()
         val sf = o.optString("sf").takeIf { it.startsWith("http") }?.let { embed -> runCatching {
             val page = get(embed, "https://goalzuzu.com/")
@@ -275,13 +289,15 @@ fun LiveScreen() {
     var cc by rememberSaveableString("liveCc2", "ALL")
     var cat by rememberSaveableString("liveCat", "")
     // Not saved: opening Live TV always starts on the channels, with the football card on top.
-    var football by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(football) { football = false }
+    // "football" or "sports" while one of those pages is open, null on the channels.
+    var page by remember { mutableStateOf<String?>(null) }
+    val football = page != null
+    androidx.activity.compose.BackHandler(football) { page = null }
     LaunchedEffect(Unit) { if (cat == "football") cat = "" }
     var choosing by remember { mutableStateOf<Match?>(null) }
     // Opening the football page puts the remote on its first match (the card you pressed is gone).
     val firstMatch = remember { FocusRequester() }
-    LaunchedEffect(football) { if (football) { delay(150); runCatching { firstMatch.requestFocus() } } }
+    LaunchedEffect(page) { if (page != null) { delay(150); runCatching { firstMatch.requestFocus() } } }
     var query by remember { mutableStateOf("") }
     var list by remember { mutableStateOf<List<Channel>?>(null) }
     var favs by remember { mutableStateOf(Live.favs(ctx)) }
@@ -290,6 +306,9 @@ fun LiveScreen() {
     // Live football: today's matches with a stream, refreshed every minute for scores.
     var matches by remember { mutableStateOf<List<Match>>(emptyList()) }
     LaunchedEffect(Unit) { while (true) { Live.football()?.let { matches = it }; delay(60_000) } }
+    // Other live sports (NBA, NFL, NHL, MMA, F1…), same kind of cards.
+    var games by remember { mutableStateOf<List<Match>>(emptyList()) }
+    LaunchedEffect(Unit) { while (true) { Live.sports()?.let { games = it }; delay(60_000) } }
     val idx = index
     var limit by remember(cc, cat, query) { mutableIntStateOf(120) }
     LaunchedEffect(idx, cc) {
@@ -344,13 +363,17 @@ fun LiveScreen() {
                 }
                 Box(Modifier.bleed(Gutter, GutterEnd)) {
                     LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item { Chip(t("All"), cat.isEmpty() && !football) { cat = ""; football = false } }
-                        items(LIVE_CATS.filter { it in idx.cats }, key = { it }) { c -> Chip(t(c.replaceFirstChar { it.uppercase() }), cat == c && !football) { cat = c; football = false } }
+                        item { Chip(t("All"), cat.isEmpty() && !football) { cat = ""; page = null } }
+                        items(LIVE_CATS.filter { it in idx.cats }, key = { it }) { c -> Chip(t(c.replaceFirstChar { it.uppercase() }), cat == c && !football) { cat = c; page = null } }
                     }
                 }
                 if (!football && matches.isNotEmpty() && query.isBlank()) {
                     Spacer(Modifier.height(18.dp))
-                    FootballBanner(matches) { football = true }
+                    FootballBanner(matches, t("Live Football"), t("Every match today, with live scores")) { page = "football" }
+                }
+                if (!football && games.isNotEmpty() && query.isBlank()) {
+                    Spacer(Modifier.height(14.dp))
+                    FootballBanner(games, t("Live Sports"), t("NBA, NFL, NHL, MMA, boxing, F1 and more"), listOf(Color(0xFF1E4FA8), Color(0xFF16306B), Color(0xFF101418))) { page = "sports" }
                 }
                 if (favs.isNotEmpty() && query.isBlank()) {
                     Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle("Favourites") }
@@ -364,9 +387,10 @@ fun LiveScreen() {
         }
         val l = list
         if (football) {
-            item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle(t("Live Football"), tf("{1} live now", matches.count { it.live })) } }
+            val src = if (page == "sports") games else matches
+            item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle(t(if (page == "sports") "Live Sports" else "Live Football"), tf("{1} live now", src.count { it.live })) } }
             val q = query.trim().lowercase()
-            val shown = matches.filter { q.isEmpty() || "${it.home} ${it.away} ${it.league}".lowercase().contains(q) }
+            val shown = src.filter { q.isEmpty() || "${it.home} ${it.away} ${it.league}".lowercase().contains(q) }
             if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Message("No matches right now", "Live games show here when they start.") }
             else items(shown, key = { "m" + it.id }) { m -> MatchCard(m, Modifier.fillMaxWidth().then(if (m == shown.first()) Modifier.focusRequester(firstMatch) else Modifier)) {
                 if (m.live) choosing = m

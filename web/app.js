@@ -559,12 +559,19 @@ async function liveView() {
   // Live football: a big card into today's matches (scores refresh every minute).
   let matches = [];
   const getFoot = () => fetch(`${HELPER}/football/list`).then((r) => r.json()).then((o) => { matches = o.list || []; if (view.querySelector("#lfoot")) draw(); }).catch(() => {});
-  getFoot(); const footT = setInterval(() => (view.querySelector("#lfoot") ? getFoot() : clearInterval(footT)), 60000);
+  // Other live sports (NBA, NFL, NHL, MMA, F1…) in the same card shape: id is the game's page.
+  let games = [];
+  const getGames = () => fetch(`${HELPER}/sports/list`).then((r) => r.json()).then((o) => {
+    games = (o.list || []).map((e) => ({ id: e.url, league: e.sport, home: e.home, away: e.away, status: e.live ? "live" : "scheduled", minute: e.status, startsAt: e.startsAt, score: "" }))
+      .sort((a, b) => (b.status === "live") - (a.status === "live") || a.startsAt - b.startsAt);
+    if (view.querySelector("#lfoot")) draw();
+  }).catch(() => {});
+  getFoot(); getGames(); const footT = setInterval(() => (view.querySelector("#lfoot") ? (getFoot(), getGames()) : clearInterval(footT)), 60000);
   const asCh = (m) => ({ id: "m" + m.id, n: `${m.home} vs ${m.away}`, l: m.homeLogo, u: "football:" + m.id, c: ["sports"] });
   const kick = (m) => new Date(m.startsAt * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const score = (m, i) => (/\d/.test(m.score || "") ? (m.score.split("-")[i] || "").trim() : "");
   const card = (m, i) => `<button class="mcard" data-m="${i}"><div class="mtop"><span data-raw>${esc(m.league)}</span>${m.status === "live" && m.minute ? `<b class="mmin">${esc(m.minute)}</b>` : ""}${m.status === "live" ? `<em>LIVE</em>` : ""}</div>
-    ${[[m.home, m.homeLogo], [m.away, m.awayLogo]].map(([n, l], k) => `<div class="mteam">${l ? `<img src="${esc(l)}" alt="" loading="lazy">` : "<i></i>"}<b data-raw>${esc(n)}</b>${m.status === "live" ? `<strong>${esc(score(m, k))}</strong>` : ""}</div>`).join("")}
+    ${[[m.home, m.homeLogo], [m.away, m.awayLogo]].map(([n, l], k) => `<div class="mteam">${l ? `<img src="${esc(l)}" alt="" loading="lazy">` : m.homeLogo || m.awayLogo ? "<i></i>" : ""}<b data-raw>${esc(n)}</b>${m.status === "live" ? `<strong>${esc(score(m, k))}</strong>` : ""}</div>`).join("")}
     ${m.status === "live" ? "" : `<small>${I.f("Starts at {1}", kick(m))}</small>`}</button>`;
   let list = [];
   const chips = () => {
@@ -574,7 +581,7 @@ async function liveView() {
     view.querySelector("#lcat").innerHTML = [["", "All"], ...LIVE_CATS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]
       .filter(([c]) => !c || liveIndex.categories.some((x) => x.id === c)).map(([c, n]) => `<button class="chip ${st.cat === c ? "on" : ""}" data-cat="${c}">${I.t(n)}</button>`).join("");
     view.querySelectorAll("[data-cc]").forEach((b) => (b.onclick = () => { st.cc = b.dataset.cc; sessionStorage.setItem("liveCc2", st.cc); chips(); load(); }));
-    view.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => { st.foot = false; st.cat = b.dataset.cat; sessionStorage.setItem("liveCat", st.cat); st.limit = 120; chips(); draw(); }));
+    view.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => { st.page = null; st.cat = b.dataset.cat; sessionStorage.setItem("liveCat", st.cat); st.limit = 120; chips(); draw(); }));
     const sorted = [...liveIndex.countries].sort((a, b) => a.name.localeCompare(b.name));
     view.querySelector("#lmore").onclick = () => sheet(I.t("Country"), sorted.map((c) => ({ label: `${c.name} · ${c.n}`, on: c.code === st.cc, fn: () => {
       st.cc = c.code; sessionStorage.setItem("liveCc2", st.cc); top = quick(); chips(); load(); } })));
@@ -584,10 +591,11 @@ async function liveView() {
   const draw = () => {
     const q = st.q.toLowerCase();
     const ft = view.querySelector("#lfoot");
-    if (st.foot) {
-      const shown = matches.filter((m) => !q || `${m.home} ${m.away} ${m.league}`.toLowerCase().includes(q));
-      ft.innerHTML = `<section class="row"><h2><button class="icon" id="lfback" aria-label="Back">‹</button> ${I.t("Live Football")} <small class="muted">${I.f("{1} live now", matches.filter((m) => m.status === "live").length)}</small></h2></section>`;
-      ft.querySelector("#lfback").onclick = () => { st.foot = false; draw(); };
+    if (st.page) {
+      const src = st.page === "sports" ? games : matches, title = I.t(st.page === "sports" ? "Live Sports" : "Live Football");
+      const shown = src.filter((m) => !q || `${m.home} ${m.away} ${m.league}`.toLowerCase().includes(q));
+      ft.innerHTML = `<section class="row"><h2><button class="icon" id="lfback" aria-label="Back">‹</button> ${title} <small class="muted">${I.f("{1} live now", src.filter((m) => m.status === "live").length)}</small></h2></section>`;
+      ft.querySelector("#lfback").onclick = () => { st.page = null; draw(); };
       view.querySelector("#lfav").innerHTML = "";
       const g = view.querySelector("#lgrid");
       g.classList.add("mgrid");
@@ -600,9 +608,12 @@ async function liveView() {
     }
     const live = matches.filter((m) => m.status === "live").length;
     const crests = [...new Set(matches.flatMap((m) => [m.homeLogo, m.awayLogo]).filter(Boolean))].slice(0, 5);
-    ft.innerHTML = matches.length && !q ? `<button class="fbanner" id="lfgo"><div>${live ? `<em>● ${I.f("{1} LIVE NOW", live)}</em>` : ""}<b>${I.t("Live Football")}</b><span>${I.t("Every match today, with live scores")}</span></div>
-      <div class="fcrests">${crests.map((c) => `<img src="${esc(c)}" alt="">`).join("")}</div><i>›</i></button>` : "";
-    ft.querySelector("#lfgo")?.addEventListener("click", () => { st.foot = true; draw(); window.scrollTo(0, 0); });
+    const gl = games.filter((m) => m.status === "live").length;
+    ft.innerHTML = (matches.length && !q ? `<button class="fbanner" id="lfgo"><div>${live ? `<em>● ${I.f("{1} LIVE NOW", live)}</em>` : ""}<b>${I.t("Live Football")}</b><span>${I.t("Every match today, with live scores")}</span></div>
+      <div class="fcrests">${crests.map((c) => `<img src="${esc(c)}" alt="">`).join("")}</div><i>›</i></button>` : "")
+      + (games.length && !q ? `<button class="fbanner sbanner" id="lsgo"><div>${gl ? `<em>● ${I.f("{1} LIVE NOW", gl)}</em>` : ""}<b>${I.t("Live Sports")}</b><span>${I.t("NBA, NFL, NHL, MMA, boxing, F1 and more")}</span></div><i>›</i></button>` : "");
+    ft.querySelector("#lfgo")?.addEventListener("click", () => { st.page = "football"; draw(); window.scrollTo(0, 0); });
+    ft.querySelector("#lsgo")?.addEventListener("click", () => { st.page = "sports"; draw(); window.scrollTo(0, 0); });
     const shown = list.filter((x) => (!st.cat || x.c.includes(st.cat) || (st.cat === "general" && !x.c.length)) && (!q || x.n.toLowerCase().includes(q)));
     const favs = Object.values(liveFav).filter((x) => x && x.id);
     const fv = view.querySelector("#lfav");
@@ -641,7 +652,7 @@ const SF = "https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf";
 /** A match's streams, best first: strmfree's (1080p, 4K, 720p) then arena4football's 720p, all in Movio's player. */
 async function pickStream(m) {
   toast(I.t("Finding streams…"));
-  const o = await fetch(`${HELPER}/football/streams/${m.id}?home=${encodeURIComponent(m.home)}&away=${encodeURIComponent(m.away)}`).then((r) => r.json()).catch(() => null);
+  const o = await fetch(m.id.startsWith("http") ? `${HELPER}/sports/streams?u=${encodeURIComponent(m.id)}` : `${HELPER}/football/streams/${m.id}?home=${encodeURIComponent(m.home)}&away=${encodeURIComponent(m.away)}`).then((r) => r.json()).catch(() => null);
   const name = `${m.home} vs ${m.away}`;
   // strmfree's streams come through Movio's Supabase function (strmfree blocks the helper); its video chunks are unwrapped in the player.
   const sf = o?.sf ? await fetch(`${SF}?embed=${encodeURIComponent(o.sf)}`).then((r) => r.json()).catch(() => []) : [];

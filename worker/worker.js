@@ -33,6 +33,50 @@ async function footballEvents(ctx) {
   if (r) ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(list), { headers: { "Cache-Control": "max-age=300" } })));
   return list;
 }
+const BUFF = "https://mybuffstreams.plus";
+const BUFF_SPORTS = { nba: "NBA", nfl: "NFL", nhl: "NHL", mlb: "MLB", ncaa: "College Basketball", "ncaa-women": "College Basketball (W)", cfb: "College Football", ncaaf: "College Football", mma: "MMA", ufc: "UFC", boxing: "Boxing", f1: "F1", formula1: "F1" };
+const strip = (h) => h.replace(/<[^>]*>/g, " ").replace(/&#0?39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+/** buffstreams' list of today's games (every sport), kept for two minutes. */
+async function buffEvents(ctx) {
+  const key = new Request("https://cache.movio/buff-events");
+  const hit = await caches.default.match(key);
+  if (hit) return hit.json();
+  const html = await fetch(`${BUFF}/home7`, { headers: { "User-Agent": UA } }).then((r) => r.text());
+  const list = [...html.matchAll(/<a\s+class="competition"[^>]*href="(https:\/\/mybuffstreams\.plus\/([a-z0-9-]+)\/[^"]+)">([\s\S]*?)<\/a>/g)].map(([, href, kind, body]) => {
+    const name = (c) => strip(body.match(new RegExp(`${c}"><span\\s+class="name">([\\s\\S]*?)<\\/span>`))?.[1] || "");
+    const at = body.match(/datetime="([^"]+)"/)?.[1];
+    const live = /live-color/.test(body);
+    return { url: href, sport: BUFF_SPORTS[kind] || kind.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), soccer: !BUFF_SPORTS[kind],
+      home: name("competition-cell-side1"), away: name("competition-cell-side2"), live, status: live ? strip(body.match(/live-color[^>]*>([\s\S]*?)<\/span>/)?.[1] || "") : "",
+      startsAt: at ? Math.floor(Date.parse(at.replace(" ", "T") + "Z") / 1000) : 0 };
+  }).filter((e) => e.home);
+  const out = [...new Map(list.map((e) => [e.url, e])).values()];
+  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(out), { headers: { "Cache-Control": "max-age=120" } })));
+  return out;
+}
+/** A buffstreams game's streams (usually four, 720p), played through this helper since they only open for buffstreams' own player. */
+async function buffStreams(env, origin, page) {
+  const html = await fetch(page, { headers: { "User-Agent": UA } }).then((r) => r.text());
+  const ids = [...new Set([...html.matchAll(/changeStream\((\d+)\)/g)].map((m) => m[1]))].slice(0, 6);
+  const ref = "https://gooz.aapmains.net/";
+  const got = await Promise.all(ids.map(async (id) => {
+    const em = await fetch(`${ref}new-stream-embed/${id}`, { headers: { "User-Agent": UA, Referer: BUFF + "/" } }).then((r) => r.text()).catch(() => "");
+    const src = em.match(/SOURCE\s*=\s*"([^"]+)"/)?.[1]?.replace(/\\\//g, "/");
+    if (!src) return null;
+    const m3u = await fetch(src, { headers: { "User-Agent": UA, Referer: ref, Origin: ref.slice(0, -1) } }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    if (!m3u.includes("#EXT")) return null;
+    const h = Math.max(0, ...[...m3u.matchAll(/RESOLUTION=\d+x(\d+)/g)].map((x) => +x[1]));
+    return { h, label: h ? `${h}p` : "HD", url: await hlsLink(env, origin, src, ref) };
+  }));
+  return got.filter(Boolean);
+}
+/** Both teams' names turn up somewhere in [text] (a page title or link that isn't "home vs away"). */
+function bothIn(text, home, away) {
+  const w = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((x) => x.length > 2 && !["afc", "fc", "cf", "club", "the", "and", "city", "united", "real", "sporting", "vs"].includes(x));
+  const T = new Set(w(text));
+  return w(home).some((x) => T.has(x)) && w(away).some((x) => T.has(x));
+}
+
 /** "Coventry City vs Manchester United" is the same game as home "Manchester United", away "Coventry City" (names differ a little between sites). */
 function sameMatch(title, home, away) {
   const words = (s) => new Set(s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["afc", "fc", "cf", "club", "the", "and", "city", "united", "real", "sporting"].includes(w)));
@@ -326,7 +370,23 @@ export default {
         })();
         // strmfree turns away this helper, so the app opens its page itself (see the Android player).
         const sf = (await footballEvents(ctx).catch(() => [])).find((e) => sameMatch(e.match, home, away))?.embed || null;
-        return json200({ ok: true, sf, streams: await arena.catch(() => []) });
+        const has = (t) => sameMatch(t, home, away) || bothIn(t, home, away);
+        const [bf, ar] = await Promise.all([
+          buffEvents(ctx).then((l) => l.find((e) => has(`${e.home} vs ${e.away}`))).then((e) => (e ? buffStreams(env, url.origin, e.url) : [])).catch(() => []),
+          arena.catch(() => []),
+        ]);
+        // buffstreams' (usually four, 720p) then arena4football's 720p.
+        return json200({ ok: true, sf, streams: [...bf, ...ar].map(({ label, url }) => ({ label, url })) });
+      }
+      // Other live sports (NBA, NFL, NHL, MMA, boxing, F1, college…) from buffstreams: today's games, then a game's streams.
+      if (p === "/sports/list") {
+        const list = (await buffEvents(ctx)).filter((e) => !e.soccer).map(({ soccer, ...e }) => e);
+        return json200({ ok: true, list });
+      }
+      if (p === "/sports/streams") {
+        const u = url.searchParams.get("u") || "";
+        if (!u.startsWith(BUFF + "/")) return json200({ ok: false, streams: [] });
+        return json200({ ok: true, streams: (await buffStreams(env, url.origin, u)).map(({ label, url }) => ({ label, url })) });
       }
       // Anime: a TMDB title/episode → its AniList id and episode (what the anime players go by). {anime:false} if it isn't anime.
       if (p.startsWith("/animemap/")) {
