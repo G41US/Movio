@@ -64,7 +64,7 @@ import java.net.URL
 
 /** A free-to-air channel (from iptv-org; Movio's lists keep only ones that answered in the last check). */
 data class Match(val id: String, val league: String, val home: String, val away: String, val homeLogo: String?, val awayLogo: String?,
-                 val live: Boolean, val startsAt: Long, val score: String, val minute: String = "") {
+                 val live: Boolean, val startsAt: Long, val score: String, val minute: String = "", val group: String = "Football") {
     val time: String get() = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(startsAt * 1000))
     /** Plays like a channel; the "football:" link is swapped for a fresh stream when it's tuned. */
     val channel get() = Channel("m$id", "$home vs $away", homeLogo, "football:$id", listOf("sports"), null, null)
@@ -93,6 +93,28 @@ fun FootballBanner(matches: List<Match>, title: String, sub: String, colors: Lis
         }
         Spacer(Modifier.width(16.dp))
         Text("›", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = if (on) Ink else Color.White)
+    }
+}
+
+/** Live Sports' tabs after Football, in this order when they have games. */
+val SPORT_TABS = listOf("Basketball", "American Football", "Hockey", "Baseball", "MMA & Boxing", "Motorsport")
+
+/** A sport to pick inside Live Sports: its name, how many games are live and today, and some of its teams' crests. */
+@Composable
+fun SportTile(name: String, games: List<Match>, modifier: Modifier, onClick: () -> Unit) {
+    val tv = LocalTv.current
+    var on by remember { mutableStateOf(false) }
+    val live = games.count { it.live }
+    Column(modifier.height(if (tv) 150.dp else 128.dp).clip(RoundedCornerShape(16.dp)).background(if (on) Color.White else Glass).border(1.dp, Edge, RoundedCornerShape(16.dp))
+        .onFocusChanged { on = it.hasFocus }.tappableCard(RoundedCornerShape(16.dp), onClick).padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Text(t(name), fontSize = if (tv) 20.sp else 18.sp, fontWeight = FontWeight.ExtraBold, color = if (on) Ink else Color.White, style = jakarta(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            games.flatMap { listOfNotNull(it.homeLogo, it.awayLogo) }.distinct().take(5).forEach {
+                NetImage(it, null, Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF22262E)).padding(5.dp))
+            }
+        }
+        Text(if (live > 0) tf("{1} live · {2} today", live, games.size) else tf("{1} today", games.size), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            color = if (live > 0) Color(0xFFE5383B) else if (on) Ink.copy(alpha = .6f) else Soft, style = jakarta())
     }
 }
 
@@ -240,8 +262,9 @@ object Live {
             c.connectTimeout = 8000; c.readTimeout = 15000
             val a = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("list")
             (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
-                Match(o.getString("url"), o.optString("sport"), o.optString("home"), o.optString("away"), null, null, o.optBoolean("live"), o.optLong("startsAt"), "", o.optString("status"))
-            }.sortedWith(compareBy({ !it.live }, { it.startsAt }))
+                Match(o.getString("url"), o.optString("sport"), o.optString("home"), o.optString("away"), o.optString("homeLogo").ifBlank { null }.takeIf { it != "null" },
+                    o.optString("awayLogo").ifBlank { null }.takeIf { it != "null" }, o.optBoolean("live"), o.optLong("startsAt"), "", o.optString("status"), o.optString("group").ifBlank { "Other" })
+            }
         }.getOrNull()
     }
 
@@ -292,12 +315,15 @@ fun LiveScreen() {
     // "football" or "sports" while one of those pages is open, null on the channels.
     var page by remember { mutableStateOf<String?>(null) }
     val football = page != null
-    androidx.activity.compose.BackHandler(football) { page = null }
+    // Inside Live Sports: the sport tab picked (null shows every sport to choose from).
+    var sport by remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(football && sport == null) { page = null }
+    androidx.activity.compose.BackHandler(sport != null) { sport = null }
     LaunchedEffect(Unit) { if (cat == "football") cat = "" }
     var choosing by remember { mutableStateOf<Match?>(null) }
     // Opening the football page puts the remote on its first match (the card you pressed is gone).
     val firstMatch = remember { FocusRequester() }
-    LaunchedEffect(page) { if (page != null) { delay(150); runCatching { firstMatch.requestFocus() } } }
+    LaunchedEffect(page, sport) { if (page != null) { delay(150); runCatching { firstMatch.requestFocus() } } }
     var query by remember { mutableStateOf("") }
     var list by remember { mutableStateOf<List<Channel>?>(null) }
     var favs by remember { mutableStateOf(Live.favs(ctx)) }
@@ -367,13 +393,9 @@ fun LiveScreen() {
                         items(LIVE_CATS.filter { it in idx.cats }, key = { it }) { c -> Chip(t(c.replaceFirstChar { it.uppercase() }), cat == c && !football) { cat = c; page = null } }
                     }
                 }
-                if (!football && matches.isNotEmpty() && query.isBlank()) {
+                if (!football && (matches.isNotEmpty() || games.isNotEmpty()) && query.isBlank()) {
                     Spacer(Modifier.height(18.dp))
-                    FootballBanner(matches, t("Live Football"), t("Every match today, with live scores")) { page = "football" }
-                }
-                if (!football && games.isNotEmpty() && query.isBlank()) {
-                    Spacer(Modifier.height(14.dp))
-                    FootballBanner(games, t("Live Sports"), t("NBA, NFL, NHL, MMA, boxing, F1 and more"), listOf(Color(0xFF1E4FA8), Color(0xFF16306B), Color(0xFF101418))) { page = "sports" }
+                    FootballBanner(matches + games, t("Live Sports"), t("Football, NBA, NFL, NHL, MMA, F1 and more")) { page = "sports"; sport = null }
                 }
                 if (favs.isNotEmpty() && query.isBlank()) {
                     Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle("Favourites") }
@@ -387,11 +409,27 @@ fun LiveScreen() {
         }
         val l = list
         if (football) {
-            val src = if (page == "sports") games else matches
-            item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle(t(if (page == "sports") "Live Sports" else "Live Football"), tf("{1} live now", src.count { it.live })) } }
+            // Every sport with games today, football first, then the usual order.
+            val groups = (listOf("Football").filter { matches.isNotEmpty() } + SPORT_TABS.filter { g -> games.any { it.group == g } } + games.map { it.group }.distinct().filter { it !in SPORT_TABS }).distinct()
+            val src = when (sport) { null -> emptyList(); "Football" -> matches; else -> games.filter { it.group == sport } }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    Box(Modifier.bleed(Gutter, GutterEnd)) { SectionTitle(t("Live Sports"), tf("{1} live now", (matches + games).count { it.live })) }
+                    Box(Modifier.bleed(Gutter, GutterEnd)) {
+                        LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(groups, key = { it }) { g -> Chip(t(g), sport == g) { sport = g } }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            if (sport == null) items(groups, key = { "g$it" }) { g ->
+                val l = if (g == "Football") matches else games.filter { it.group == g }
+                SportTile(g, l, Modifier.fillMaxWidth().then(if (g == groups.first()) Modifier.focusRequester(firstMatch) else Modifier)) { sport = g }
+            }
             val q = query.trim().lowercase()
             val shown = src.filter { q.isEmpty() || "${it.home} ${it.away} ${it.league}".lowercase().contains(q) }
-            if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Message("No matches right now", "Live games show here when they start.") }
+            if (sport != null && shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Message("No matches right now", "Live games show here when they start.") }
             else items(shown, key = { "m" + it.id }) { m -> MatchCard(m, Modifier.fillMaxWidth().then(if (m == shown.first()) Modifier.focusRequester(firstMatch) else Modifier)) {
                 if (m.live) choosing = m
                 else android.widget.Toast.makeText(ctx, tf("Starts at {1}", m.time), android.widget.Toast.LENGTH_SHORT).show()

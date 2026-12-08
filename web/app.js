@@ -562,8 +562,8 @@ async function liveView() {
   // Other live sports (NBA, NFL, NHL, MMA, F1…) in the same card shape: id is the game's page.
   let games = [];
   const getGames = () => fetch(`${HELPER}/sports/list`).then((r) => r.json()).then((o) => {
-    games = (o.list || []).map((e) => ({ id: e.url, league: e.sport, home: e.home, away: e.away, status: e.live ? "live" : "scheduled", minute: e.status, startsAt: e.startsAt, score: "" }))
-      .sort((a, b) => (b.status === "live") - (a.status === "live") || a.startsAt - b.startsAt);
+    games = (o.list || []).map((e) => ({ id: e.url, league: e.sport, group: e.group || "Other", home: e.home, away: e.away, homeLogo: e.homeLogo, awayLogo: e.awayLogo,
+      status: e.live ? "live" : "scheduled", minute: e.status, startsAt: e.startsAt, score: "" }));
     if (view.querySelector("#lfoot")) draw();
   }).catch(() => {});
   getFoot(); getGames(); const footT = setInterval(() => (view.querySelector("#lfoot") ? (getFoot(), getGames()) : clearInterval(footT)), 60000);
@@ -592,13 +592,29 @@ async function liveView() {
     const q = st.q.toLowerCase();
     const ft = view.querySelector("#lfoot");
     if (st.page) {
-      const src = st.page === "sports" ? games : matches, title = I.t(st.page === "sports" ? "Live Sports" : "Live Football");
+      // Live Sports: a tab per sport (football first); no tab picked shows every sport to choose from.
+      const TABS = ["Basketball", "American Football", "Hockey", "Baseball", "MMA & Boxing", "Motorsport"];
+      const groups = [...new Set([...(matches.length ? ["Football"] : []), ...TABS.filter((g) => games.some((x) => x.group === g)), ...games.map((x) => x.group)])];
+      const of = (g) => (g === "Football" ? matches : games.filter((x) => x.group === g));
+      const src = st.sport ? of(st.sport) : [], title = I.t("Live Sports");
+      const all = [...matches, ...games];
       const shown = src.filter((m) => !q || `${m.home} ${m.away} ${m.league}`.toLowerCase().includes(q));
-      ft.innerHTML = `<section class="row"><h2><button class="icon" id="lfback" aria-label="Back">‹</button> ${title} <small class="muted">${I.f("{1} live now", src.filter((m) => m.status === "live").length)}</small></h2></section>`;
-      ft.querySelector("#lfback").onclick = () => { st.page = null; draw(); };
+      ft.innerHTML = `<section class="row"><h2><button class="icon" id="lfback" aria-label="Back">‹</button> ${title} <small class="muted">${I.f("{1} live now", all.filter((m) => m.status === "live").length)}</small></h2>
+        <div class="filters stabs">${groups.map((g) => `<button class="chip ${st.sport === g ? "on" : ""}" data-sp="${esc(g)}">${I.t(g)}</button>`).join("")}</div></section>`;
+      ft.querySelector("#lfback").onclick = () => { if (st.sport) st.sport = null; else st.page = null; draw(); };
+      ft.querySelectorAll("[data-sp]").forEach((b) => (b.onclick = () => { st.sport = b.dataset.sp; draw(); }));
       view.querySelector("#lfav").innerHTML = "";
       const g = view.querySelector("#lgrid");
       g.classList.add("mgrid");
+      if (!st.sport) {
+        g.innerHTML = groups.map((x) => {
+          const l = of(x), live = l.filter((m) => m.status === "live").length, crests = [...new Set(l.flatMap((m) => [m.homeLogo, m.awayLogo]).filter(Boolean))].slice(0, 5);
+          return `<button class="mcard stile" data-g="${esc(x)}"><b>${I.t(x)}</b><div class="fcrests">${crests.map((c) => `<img src="${esc(c)}" alt="" loading="lazy">`).join("")}</div>
+            <small class="${live ? "slive" : ""}">${live ? I.f("{1} live · {2} today", live, l.length) : I.f("{1} today", l.length)}</small></button>`;
+        }).join("");
+        g.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => { st.sport = b.dataset.g; draw(); window.scrollTo(0, 0); }));
+        return;
+      }
       g.innerHTML = shown.length ? shown.map(card).join("") : `<div class="empty" style="grid-column:1/-1"><b>${I.t("No matches right now")}</b><span class="muted">${I.t("Live games show here when they start.")}</span></div>`;
       g.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => {
         const m = shown[+b.dataset.m], live = shown.filter((x) => x.status === "live");
@@ -607,13 +623,11 @@ async function liveView() {
       return;
     }
     const live = matches.filter((m) => m.status === "live").length;
-    const crests = [...new Set(matches.flatMap((m) => [m.homeLogo, m.awayLogo]).filter(Boolean))].slice(0, 5);
-    const gl = games.filter((m) => m.status === "live").length;
-    ft.innerHTML = (matches.length && !q ? `<button class="fbanner" id="lfgo"><div>${live ? `<em>● ${I.f("{1} LIVE NOW", live)}</em>` : ""}<b>${I.t("Live Football")}</b><span>${I.t("Every match today, with live scores")}</span></div>
-      <div class="fcrests">${crests.map((c) => `<img src="${esc(c)}" alt="">`).join("")}</div><i>›</i></button>` : "")
-      + (games.length && !q ? `<button class="fbanner sbanner" id="lsgo"><div>${gl ? `<em>● ${I.f("{1} LIVE NOW", gl)}</em>` : ""}<b>${I.t("Live Sports")}</b><span>${I.t("NBA, NFL, NHL, MMA, boxing, F1 and more")}</span></div><i>›</i></button>` : "");
-    ft.querySelector("#lfgo")?.addEventListener("click", () => { st.page = "football"; draw(); window.scrollTo(0, 0); });
-    ft.querySelector("#lsgo")?.addEventListener("click", () => { st.page = "sports"; draw(); window.scrollTo(0, 0); });
+    const crests = [...new Set([...matches, ...games].flatMap((m) => [m.homeLogo, m.awayLogo]).filter(Boolean))].slice(0, 5);
+    const gl = live + games.filter((m) => m.status === "live").length;
+    ft.innerHTML = (matches.length || games.length) && !q ? `<button class="fbanner" id="lfgo"><div>${gl ? `<em>● ${I.f("{1} LIVE NOW", gl)}</em>` : ""}<b>${I.t("Live Sports")}</b><span>${I.t("Football, NBA, NFL, NHL, MMA, F1 and more")}</span></div>
+      <div class="fcrests">${crests.map((c) => `<img src="${esc(c)}" alt="">`).join("")}</div><i>›</i></button>` : "";
+    ft.querySelector("#lfgo")?.addEventListener("click", () => { st.page = "sports"; st.sport = null; draw(); window.scrollTo(0, 0); });
     const shown = list.filter((x) => (!st.cat || x.c.includes(st.cat) || (st.cat === "general" && !x.c.length)) && (!q || x.n.toLowerCase().includes(q)));
     const favs = Object.values(liveFav).filter((x) => x && x.id);
     const fv = view.querySelector("#lfav");

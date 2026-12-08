@@ -85,6 +85,7 @@ struct Match: Decodable, Identifiable {
     let startsAt: Double?
     let score: String?
     let minute: String?
+    var group: String?
     var live: Bool { status == "live" }
     var time: String { let f = DateFormatter(); f.timeStyle = .short; return f.string(from: Date(timeIntervalSince1970: startsAt ?? 0)) }
     func goals(_ i: Int) -> String {
@@ -94,13 +95,13 @@ struct Match: Decodable, Identifiable {
     var channel: Channel { Channel(id: "m\(id)", n: "\(home) vs \(away)", l: homeLogo, u: "football:\(id)", c: ["sports"]) }
     /// Other live sports (NBA, NFL, NHL, MMA, F1…) as match cards: the id is the game's page.
     static func sports() async -> [Match]? {
-        struct E: Decodable { let url: String; let sport: String?; let home: String; let away: String; let live: Bool?; let status: String?; let startsAt: Double? }
+        struct E: Decodable { let url: String; let sport: String?; let home: String; let away: String; let live: Bool?; let status: String?; let startsAt: Double?
+                              let homeLogo: String?; let awayLogo: String?; let group: String? }
         struct R: Decodable { let list: [E] }
         guard let u = URL(string: "\(Store.helper)/sports/list"), let (d, _) = try? await URLSession.shared.data(from: u),
               let l = (try? JSONDecoder().decode(R.self, from: d))?.list else { return nil }
-        return l.map { Match(id: $0.url, league: $0.sport, home: $0.home, away: $0.away, homeLogo: nil, awayLogo: nil, status: $0.live == true ? "live" : "scheduled",
-                             startsAt: $0.startsAt, score: nil, minute: $0.status) }
-            .sorted { ($0.live ? 0 : 1, $0.startsAt ?? 0) < ($1.live ? 0 : 1, $1.startsAt ?? 0) }
+        return l.map { Match(id: $0.url, league: $0.sport, home: $0.home, away: $0.away, homeLogo: $0.homeLogo, awayLogo: $0.awayLogo, status: $0.live == true ? "live" : "scheduled",
+                             startsAt: $0.startsAt, score: nil, minute: $0.status, group: $0.group ?? "Other") }
     }
     /// A match's streams, best first: strmfree's (via Movio's Supabase function, chunks through the helper), then the helper's own.
     static func streams(_ m: Match) async -> [(label: String, url: String)] {
@@ -137,6 +138,8 @@ struct LiveView: View {
     /// "football" or "sports" while one of those pages is open.
     @State private var page: String?
     @State private var games: [Match] = []
+    /// Inside Live Sports: the sport tab picked (nil shows every sport to choose from).
+    @State private var sport: String?
     @State private var choosing: Match?
     @State private var streams: [(label: String, url: String)] = []
     private let grid = [GridItem(.adaptive(minimum: 104), spacing: 10)]
@@ -153,13 +156,9 @@ struct LiveView: View {
                     .padding(.horizontal, 16)
                     chips(idx)
                     if page != nil { footballList } else {
-                    if !matches.isEmpty && query.isEmpty {
-                        banner(matches, "Live Football", "Every match today, with live scores", "football",
+                    if !(matches.isEmpty && games.isEmpty) && query.isEmpty {
+                        banner(matches + games, "Live Sports", "Football, NBA, NFL, NHL, MMA, F1 and more", "sports",
                                [Color(red: 0.05, green: 0.42, blue: 0.23), Color(red: 0.04, green: 0.24, blue: 0.16), Color(red: 0.06, green: 0.08, blue: 0.09)])
-                    }
-                    if !games.isEmpty && query.isEmpty {
-                        banner(games, "Live Sports", "NBA, NFL, NHL, MMA, boxing, F1 and more", "sports",
-                               [Color(red: 0.12, green: 0.31, blue: 0.66), Color(red: 0.09, green: 0.19, blue: 0.42), Color(red: 0.06, green: 0.08, blue: 0.09)])
                     }
                     if !favs.isEmpty && query.isEmpty {
                         Text("Favourites").font(jakarta(19, .extrabold)).padding(.horizontal, 16).padding(.top, 4)
@@ -239,7 +238,7 @@ struct LiveView: View {
     private func banner(_ matches: [Match], _ title: LocalizedStringKey, _ sub: LocalizedStringKey, _ to: String, _ colors: [Color]) -> some View {
         let live = matches.filter(\.live).count
         let crests = matches.flatMap { [$0.homeLogo, $0.awayLogo] }.compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.prefix(3)
-        return Button { page = to } label: {
+        return Button { page = to; sport = nil } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     if live > 0 {
@@ -267,16 +266,50 @@ struct LiveView: View {
 
     private var footballList: some View {
         let q = query.lowercased()
-        let shown = (page == "sports" ? games : matches).filter { q.isEmpty || "\($0.home) \($0.away) \($0.league ?? "")".lowercased().contains(q) }
-        let live = shown.filter(\.live)
+        let tabs = ["Basketball", "American Football", "Hockey", "Baseball", "MMA & Boxing", "Motorsport"]
+        let groups = ((matches.isEmpty ? [] : ["Football"]) + tabs.filter { g in games.contains { $0.group == g } } + games.compactMap(\.group)).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let of = { (g: String) in g == "Football" ? matches : games.filter { $0.group == g } }
+        let shown = (sport.map(of) ?? []).filter { q.isEmpty || "\($0.home) \($0.away) \($0.league ?? "")".lowercased().contains(q) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Button { page = nil } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).foregroundStyle(.white).frame(width: 34, height: 34).background(Color.white.opacity(0.12), in: Circle()) }
-                Text(page == "sports" ? "Live Sports" : "Live Football").font(jakarta(19, .extrabold))
-                Text(verbatim: I18n.f("{1} live now", live.count)).font(jakarta(13, .semibold)).foregroundStyle(Color.muted)
+                Button { if sport != nil { sport = nil } else { page = nil } } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).foregroundStyle(.white).frame(width: 34, height: 34).background(Color.white.opacity(0.12), in: Circle()) }
+                Text("Live Sports").font(jakarta(19, .extrabold))
+                Text(verbatim: I18n.f("{1} live now", (matches + games).filter(\.live).count)).font(jakarta(13, .semibold)).foregroundStyle(Color.muted)
             }
             .padding(.horizontal, 16).padding(.top, 4)
-            if shown.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(groups, id: \.self) { g in
+                        Button { sport = g } label: {
+                            Text(LocalizedStringKey(g)).font(jakarta(14, .bold)).foregroundStyle(sport == g ? Color.ink : .white)
+                                .padding(.horizontal, 14).padding(.vertical, 8).background(sport == g ? Color.white : Color.white.opacity(0.1), in: Capsule())
+                        }.buttonStyle(PressStyle())
+                    }
+                }.padding(.horizontal, 16)
+            }
+            if sport == nil {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
+                    ForEach(groups, id: \.self) { g in
+                        let l = of(g), lv = l.filter(\.live).count
+                        let crests = l.flatMap { [$0.homeLogo, $0.awayLogo] }.compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.prefix(4)
+                        Button { sport = g } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(LocalizedStringKey(g)).font(jakarta(17, .extrabold)).foregroundStyle(.white).lineLimit(1)
+                                HStack(spacing: -8) {
+                                    ForEach(Array(crests), id: \.self) { c in
+                                        AsyncImage(url: URL(string: c)) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                                            .padding(5).frame(width: 32, height: 32).background(Color(white: 0.15), in: Circle())
+                                    }
+                                }.frame(height: 32)
+                                Text(verbatim: lv > 0 ? I18n.f("{1} live · {2} today", lv, l.count) : I18n.f("{1} today", l.count)).font(jakarta(12, .bold))
+                                    .foregroundStyle(lv > 0 ? Color(red: 0.9, green: 0.22, blue: 0.23) : Color.muted)
+                            }
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                        }.buttonStyle(PressStyle())
+                    }
+                }.padding(.horizontal, 16)
+            }
+            if sport != nil && shown.isEmpty {
                 VStack(spacing: 8) {
                     Text("No matches right now").font(jakarta(17, .bold))
                     Text("Live games show here when they start.").font(jakarta(14)).foregroundStyle(Color.muted)

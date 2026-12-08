@@ -35,6 +35,46 @@ async function footballEvents(ctx) {
 }
 const BUFF = "https://mybuffstreams.plus";
 const BUFF_SPORTS = { nba: "NBA", nfl: "NFL", nhl: "NHL", mlb: "MLB", ncaa: "College Basketball", "ncaa-women": "College Basketball (W)", cfb: "College Football", ncaaf: "College Football", mma: "MMA", ufc: "UFC", boxing: "Boxing", f1: "F1", formula1: "F1" };
+/** Which tab each sport goes under, and its place there (the big leagues first). */
+const SPORT_GROUP = {
+  nba: { group: "Basketball", rank: 0 }, euroleague: { group: "Basketball", rank: 1 }, ncaa: { group: "Basketball", rank: 2 }, "ncaa-women": { group: "Basketball", rank: 3 },
+  nfl: { group: "American Football", rank: 0 }, cfb: { group: "American Football", rank: 1 }, ncaaf: { group: "American Football", rank: 1 },
+  nhl: { group: "Hockey", rank: 0 }, mlb: { group: "Baseball", rank: 0 },
+  ufc: { group: "MMA & Boxing", rank: 0 }, mma: { group: "MMA & Boxing", rank: 1 }, boxing: { group: "MMA & Boxing", rank: 2 },
+  f1: { group: "Motorsport", rank: 0 }, formula1: { group: "Motorsport", rank: 0 },
+};
+/** Football leagues by how many people follow them: the Champions League and the top five leagues first; youth and reserve games last. */
+function footballRank(league) {
+  if (/youth|u-?1\d|u-?2\d|reserve|women|primavera/i.test(league)) return 99;
+  const order = [/^uefa champions league$/i, /english premier league|^premier league$/i, /la ?liga/i, /italian serie a|^serie a$/i, /german bundesliga|^bundesliga$/i, /ligue 1/i,
+    /europa league/i, /conference league/i, /fa cup|carabao|efl cup|league cup/i, /copa del rey|coppa italia|dfb|coupe de france/i, /world cup|euro 20|nations league|afcon|africa cup/i,
+    /championship/i, /saudi|mls|eredivisie|primeira|npfl|nigeria|brasileir|argentin/i, /champions league|super lig|scottish/i];
+  const i = order.findIndex((r) => r.test(league));
+  return i < 0 ? 50 : i;
+}
+const ESPN = { nba: "basketball/nba", nhl: "hockey/nhl", nfl: "football/nfl", mlb: "baseball/mlb", ncaa: "basketball/mens-college-basketball",
+  "ncaa-women": "basketball/womens-college-basketball", cfb: "football/college-football", ncaaf: "football/college-football" };
+/** Team crests from ESPN (kept for a day): logo(kind, "Atlanta Hawks") → its logo, or null for fighters, drivers and unknown teams. */
+async function teamLogos(ctx) {
+  const key = new Request("https://cache.movio/espn-teams-v1");
+  let all = await caches.default.match(key).then((r) => r?.json());
+  if (!all) {
+    all = Object.fromEntries(await Promise.all(Object.entries(ESPN).map(async ([k, path]) => {
+      const d = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${path}/teams?limit=1000`).then((r) => r.json()).catch(() => null);
+      return [k, (d?.sports?.[0]?.leagues?.[0]?.teams || []).map(({ team: t }) => ({ full: t.displayName, loc: t.location, name: t.name, logo: t.logos?.[0]?.href })).filter((t) => t.logo)];
+    })));
+    ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(all), { headers: { "Cache-Control": "max-age=86400" } })));
+  }
+  const norm = (x) => (x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
+  return (kind, team) => {
+    const teams = all[kind];
+    if (!teams) return null;
+    const n = norm(team);
+    // Exact name first; else same nickname at the end and a shared place word ("Maryland Baltimore County Retrievers" ~ "UMBC Retrievers").
+    const hit = teams.find((t) => norm(t.full) === n) || teams.find((t) => n.endsWith(" " + norm(t.name)) && norm(t.loc).split(" ").some((w) => w.length > 2 && n.includes(w)));
+    return hit?.logo || null;
+  };
+}
 const strip = (h) => h.replace(/<[^>]*>/g, " ").replace(/&#0?39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 /** buffstreams' list of today's games (every sport), kept for two minutes. */
 async function buffEvents(ctx) {
@@ -46,7 +86,7 @@ async function buffEvents(ctx) {
     const name = (c) => strip(body.match(new RegExp(`${c}"><span\\s+class="name">([\\s\\S]*?)<\\/span>`))?.[1] || "");
     const at = body.match(/datetime="([^"]+)"/)?.[1];
     const live = /live-color/.test(body);
-    return { url: href, sport: BUFF_SPORTS[kind] || kind.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), soccer: !BUFF_SPORTS[kind],
+    return { url: href, kind, sport: BUFF_SPORTS[kind] || kind.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), soccer: !BUFF_SPORTS[kind],
       home: name("competition-cell-side1"), away: name("competition-cell-side2"), live, status: live ? strip(body.match(/live-color[^>]*>([\s\S]*?)<\/span>/)?.[1] || "") : "",
       startsAt: at ? Math.floor(Date.parse(at.replace(" ", "T") + "Z") / 1000) : 0 };
   }).filter((e) => e.home);
@@ -341,11 +381,11 @@ export default {
         const A4F = "https://arena4football.com";
         const r = await fetch(`${A4F}/d/a?action=list`, { headers: { "User-Agent": UA, Referer: A4F + "/" }, cf: { cacheTtl: 30 } }).then((x) => x.json()).catch(() => null);
         const now = Date.now() / 1000;
-        const top = /premier league|la ?liga|serie a|bundesliga|ligue 1|champions league|europa|conference league|fa cup|carabao|copa|world cup|afcon|africa|npfl|nigeria|mls|saudi|eredivisie|primeira/i;
+
         const list = (r?.data?.list || [])
           .filter((m) => m.hasStream && (m.status === "live" || (m.status === "scheduled" && m.startsAt - now < 18 * 3600 && m.startsAt - now > -3 * 3600)))
-          .map((m) => ({ id: m.id, league: m.league, home: m.home, away: m.away, homeLogo: m.homeLogo, awayLogo: m.awayLogo, status: m.status, startsAt: m.startsAt, score: m.score, minute: m.minute || clock(m, now), top: top.test(m.league) }))
-          .sort((a, b) => (a.status === "live" ? 0 : 1) - (b.status === "live" ? 0 : 1) || (b.top ? 1 : 0) - (a.top ? 1 : 0) || a.startsAt - b.startsAt)
+          .map((m) => ({ id: m.id, league: m.league, home: m.home, away: m.away, homeLogo: m.homeLogo, awayLogo: m.awayLogo, status: m.status, startsAt: m.startsAt, score: m.score, minute: m.minute || clock(m, now), rank: footballRank(m.league) }))
+          .sort((a, b) => (a.status === "live" ? 0 : 1) - (b.status === "live" ? 0 : 1) || a.rank - b.rank || a.startsAt - b.startsAt)
           .slice(0, 80);
         return new Response(JSON.stringify({ ok: true, list }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "max-age=30" } });
       }
@@ -380,7 +420,9 @@ export default {
       }
       // Other live sports (NBA, NFL, NHL, MMA, boxing, F1, college…) from buffstreams: today's games, then a game's streams.
       if (p === "/sports/list") {
-        const list = (await buffEvents(ctx)).filter((e) => !e.soccer).map(({ soccer, ...e }) => e);
+        const logo = await teamLogos(ctx);
+        const list = (await buffEvents(ctx)).filter((e) => !e.soccer).map(({ soccer, kind, ...e }) => ({ ...e, ...(SPORT_GROUP[kind] || { group: e.sport, rank: 9 }), homeLogo: logo(kind, e.home), awayLogo: logo(kind, e.away) }))
+          .sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || a.rank - b.rank || a.startsAt - b.startsAt);
         return json200({ ok: true, list });
       }
       if (p === "/sports/streams") {
