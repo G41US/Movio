@@ -41,8 +41,11 @@ android {
     }
 
     buildTypes {
+        debug { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }  // test only
         release {
-            isMinifyEnabled = false
+            // R8: Compose is several times slower unoptimized, which TV boxes feel as lag.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -84,4 +87,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-cronet:18.1.0")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Installs the libraries' ready-made speed profiles, so screens are smooth from the first run.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 }
