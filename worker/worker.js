@@ -651,6 +651,29 @@ export default {
         }
         return json200({ ok: false, ...(url.searchParams.has("why") ? { why, found: all.length } : {}) });
       }
+      // Nova: nxsha's finder (about fifteen hosts, incl. MovieBox's plain MP4 files); the best working link, played through here.
+      if (p.startsWith("/nova/")) {
+        const [kind, id, se, ep] = p.slice(6).split("/");
+        const why = [];
+        const imdb = await fetch(`https://api.themoviedb.org/3/${kind === "tv" ? "tv" : "movie"}/${id}/external_ids?api_key=${env.TMDB_KEY}`).then((r) => r.json()).then((d) => d?.imdb_id || "").catch(() => "");
+        const base = { tmdbId: id, imdb_id: imdb, type: kind === "tv" ? "tv" : "movie", season: kind === "tv" ? se : null, episode: kind === "tv" ? ep : null };
+        const all = (await Promise.all(NOVA.map((pr) => novaGet("/api/sources", { ex_lang: false, provider: pr, ...base }).then((d) => (d?.sources || []).map((x) => ({ ...x, pr }))).catch(() => []))))
+          .flat().filter((x) => /^https:/.test(x.url || "") && x.type !== "embed" && !/hindi|tamil|telugu|vietsub|dub/i.test(x.quality || "") && !(/\bsub\b/i.test(x.quality || "") && !/english/i.test(x.quality || "")));
+        const q = (x) => parseInt(String(x.quality || "").match(/(\d{3,4})p/i)?.[1] || 0);
+        // Sharpest first (1080p tops: 4K files are huge), the finder's own order breaking ties.
+        all.sort((a, b) => Math.min(q(b), 1080) - Math.min(q(a), 1080) || NOVA.indexOf(a.pr) - NOVA.indexOf(b.pr));
+        for (const x of all.slice(0, 8)) {
+          const mp4 = x.type === "mp4" || /\.mp4(\?|$)/.test(x.url);
+          if (url.searchParams.has("h264") && /h265|hevc/i.test(x.url)) { why.push(`${x.pr} ${x.quality}: H.265, skipped`); continue; }
+          const ref = x.headers?.Referer || x.headers?.referer || "";
+          const r = await fetch(x.url, { headers: { "User-Agent": UA, ...(ref ? { Referer: ref } : {}), ...(mp4 ? { Range: "bytes=0-1" } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+          const head = r && r.ok ? (mp4 ? "mp4" : (await r.text()).slice(0, 7)) : "";
+          why.push(`${x.pr} ${x.quality} ${x.type}: ${r ? r.status : "no answer"} ${head}`);
+          if (head === "#EXTM3U") return json200({ ok: true, url: await hlsLink(env, url.origin, x.url, ref), quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
+          if (head === "mp4") return json200({ ok: true, url: await hlsLink(env, url.origin, x.url, ref) + "#mp4", direct: x.url, quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
+        }
+        return json200({ ok: false, ...(url.searchParams.has("why") ? { why, found: all.length } : {}) });
+      }
       // Main (Vidzee): its own player's servers first (films and series), then its older API (films).
       if (p.startsWith("/main/")) {
         const [kind, id, se, ep] = p.slice(6).split("/");
@@ -694,6 +717,30 @@ export default {
     return new Response("Movio helper is running", { headers: { ...CORS, "Content-Type": "text/plain" } });
   },
 };
+
+// ---------- nxsha (Nova): its API takes and gives CryptoJS-style AES (passphrase from its own player script) ----------
+const NOVA = ["mahalala", "purstream", "nitro", "icemango", "streamflix", "castle", "vixolity", "watchout", "awsind"];
+const NOVA_PW = new TextEncoder().encode("38c8cd65d781936f4b9fe1fd985234fd7335699855051abf76ea3493bcfc0120");
+async function novaKey(salt) {
+  let d = new Uint8Array(0), x = new Uint8Array(0);
+  while (d.length < 48) { x = new Uint8Array(await crypto.subtle.digest("MD5", new Uint8Array([...x, ...NOVA_PW, ...salt]))); d = new Uint8Array([...d, ...x]); }
+  return [await crypto.subtle.importKey("raw", d.slice(0, 32), "AES-CBC", false, ["encrypt", "decrypt"]), d.slice(32, 48)];
+}
+const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+async function novaGet(path, o) {
+  const salt = crypto.getRandomValues(new Uint8Array(8));
+  const [k, iv] = await novaKey(salt);
+  const body = JSON.stringify({ ...o, _req_ts: Date.now(), _req_salt: Math.random().toString(36).slice(2, 12) });
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv }, k, new TextEncoder().encode(body)));
+  const q = b64u(new Uint8Array([...new TextEncoder().encode("Salted__"), ...salt, ...ct]));
+  const r = await fetch(`https://nxsha.space${path}?q=${q}`, { headers: { "User-Agent": UA, Referer: "https://nxsha.space/" }, signal: AbortSignal.timeout(15000) }).then((x) => x.json());
+  if (!r?._hash) return r;
+  let s = r._hash.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const raw = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const [k2, iv2] = await novaKey(raw.slice(8, 16));
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-CBC", iv: iv2 }, k2, raw.slice(16))));
+}
 
 // ---------- Vidzee's player: each server answers with a link sealed by a small WebAssembly decoder ----------
 let vzx;

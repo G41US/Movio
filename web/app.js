@@ -1202,7 +1202,7 @@ new MutationObserver(() => {
 
 // ---------- Player ----------
 /** Only sources that play in Movio's own player (no ads). Main has films only. */
-const OWN = ["Club", "Main", "Mist"];   // the two you see, then Mist as a quiet backup
+const OWN = ["Club", "Main", "Nova", "Mist"];   // the three you see, then Mist as a quiet backup
 // New films and series (this year or last) start on Club: Main often has a cinema camera copy of those, Club waits for an HD one.
 // Everything older starts on Main, which has nearly all of it in HD.
 const firstSrc = (t) => (+String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1 ? "Club" : "Main");
@@ -1331,7 +1331,7 @@ async function player(kind, id, s, e) {
 // (Apple's own player shows it; Chrome also plays HLS by itself now, but not H.265, so only Apple's counts.)
 const appleHls = () => nativeHls() && /Apple/.test(navigator.vendor || "");
 const hevc = () => appleHls() || ["hvc1.1.6.L120.90", "hev1.1.6.L120.90"].some((c) => (window.MediaSource || window.ManagedMediaSource)?.isTypeSupported?.(`video/mp4; codecs="${c}"`));
-const helperUrl = (n, path) => `${HELPER}/${n.toLowerCase()}/${path}${n === "Amber" && !hevc() ? "?h264=1" : ""}`;
+const helperUrl = (n, path) => `${HELPER}/${n.toLowerCase()}/${path}${(n === "Amber" || n === "Nova") && !hevc() ? "?h264=1" : ""}`;
 const lookup = (u) => fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }).then((r) => r.json()).catch(() => null);
 async function firstReady(me) {
   const done = {};
@@ -1373,7 +1373,7 @@ async function start(name, auto = true) {
   const me = P;
   if (!me) return;
   savePlayer();
-  me.source = name; me.auto = auto; me.tried.add(name); me.video = null; me.emb = null;
+  me.source = name; me.auto = auto; me.tried.add(name); me.video = null; me.emb = null; me.direct = null;
   if (PARTY && !auto) TG.source(name);   // picking a source by hand in a party moves everyone to it
   footer();
   if (EMBED[name]) return embed(name);
@@ -1523,6 +1523,8 @@ async function viaHelper(src) {
     const o = (await (me.pre[me.source] || fetch(helperUrl(me.source, path)).then((r) => r.json()))) || {};
     if (me !== P || me.dead) return;
     if (!o.ok || !o.url) { if (o.ok === false) srcResult(me.source, false); return next(); }
+    // A plain video file (Nova's MovieBox copies) can also be saved: the footer gets a Download button.
+    me.direct = o.direct || null; footer();
     play(o.url);
     // The source's own subtitles join the list that's already loading.
     const own = (o.tracks || []).map((t, i) => ({ url: t.file, lang: /eng|english/i.test(t.label) ? "en" : "und", label: (t.label || "Subtitles") + " · " + me.source }));
@@ -1843,6 +1845,7 @@ function footer() {
     <button class="chip" id="fsub">${esc(I.f("Subs · {1}", P.sub ? P.sub.label.split(" · ")[0].slice(0, 10) : I.t("Off")))}${P.offset ? ` ${P.offset > 0 ? "+" : ""}${P.offset.toFixed(1)}s` : ""}</button>
     ${tv && P.episodes?.length ? `<button class="chip" id="feps">Episodes</button>` : ""}
     ${tv ? `<button class="chip" id="fnext">Next ›</button>` : ""}
+    ${P.direct ? `<a class="chip" id="fdl" href="${esc(P.direct)}" target="_blank" rel="noopener" download>Download</a>` : ""}
     <button class="chip on" id="fskip" style="display:none"></button>`;
   f.querySelector("#fsrc").onclick = () => sheet("Sources", P.order.filter((n) => shown(n) || n === P.source).map((n) => ({ label: n, on: n === P.source, fn: () => {
     localStorage.setItem(`src:${key(P.t)}`, n); P.tried = new Set(); start(n, false);

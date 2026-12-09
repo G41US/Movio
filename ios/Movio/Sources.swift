@@ -27,7 +27,7 @@ struct StreamSource: Hashable {
 
 enum Sources {
     /// Sources Movio's helper can hand over as a clean stream (no web page, no ads), like the web app.
-    static let helped: Set<String> = ["Club", "Mist", "Main", "Amber"]
+    static let helped: Set<String> = ["Club", "Mist", "Main", "Amber", "Nova"]
 
     /// The helper's stream for a source, with any subtitles it brings; nil if it doesn't have the title.
     static func viaHelper(_ name: String, _ kind: Kind, _ id: Int, _ s: Int, _ e: Int) async -> (URL, [SubTrack])? {
@@ -58,6 +58,8 @@ enum Sources {
         // FlixMovie's VIP server: tried first for films still in cinemas (it plays in Movio's player).
         // Amber: the finder flaxmovies.xyz uses, handed over by Movio's helper as a plain stream.
         StreamSource(name: "Amber", base: "https://movio-helper.g41us-jarvis.workers.dev/amber", hidden: true),
+        // Nova: nxsha's finder (MovieBox's plain HD files and more), handed over by Movio's helper.
+        StreamSource(name: "Nova", base: "https://movio-helper.g41us-jarvis.workers.dev/nova", hidden: false),
         // New films in HD (the servers 4 and 6 of solarmoviesz.org), caught from their page into Movio's player.
         StreamSource(name: "Prime", base: "https://ythd.org/embed", hidden: true),
         StreamSource(name: "Swift", base: "https://cinemaos.tech/player", hidden: true),
@@ -74,7 +76,7 @@ enum Sources {
     /// What plays first: new films (this year or last) start on VIP, then Club and Main; everything else as `first`.
     static func lead(_ kind: Kind, _ year: String?) -> String { names(kind, year)[0] }
     /// New films: Amber, then Prime, Swift, VIP, Club and Main. New series: Club, then Main. Everything else: Main, then Club.
-    static func names(_ kind: Kind, _ year: String?) -> [String] { kind == .movie && first(kind, year) == "Club" ? ["Amber", "Prime", "Swift", "VIP", "Club", "Main"] : [first(kind, year), second(kind, year)] }
+    static func names(_ kind: Kind, _ year: String?) -> [String] { kind == .movie && first(kind, year) == "Club" ? ["Amber", "Prime", "Swift", "VIP", "Club", "Main", "Nova"] : [first(kind, year), second(kind, year), "Nova"] }
     /// Pages that only open for viewers coming from a particular site.
     static func referer(_ name: String) -> String {
         switch name { case "VIP": return "https://flixmovie.cc/"; case "Prime", "Swift": return "https://solarmoviesz.org/"; default: return "https://braflix.at/" }
