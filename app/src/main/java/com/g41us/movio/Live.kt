@@ -590,7 +590,11 @@ class LivePlayerActivity : ComponentActivity() {
                 runCatching {
                     val c = URL("$SF?embed=${java.net.URLEncoder.encode(ch.referrer, "UTF-8")}").openConnection() as HttpURLConnection
                     c.connectTimeout = 10000; c.readTimeout = 40000
-                    org.json.JSONArray(c.inputStream.bufferedReader().use { it.readText() }).getJSONObject(0).getString("url") + "&seg=1"
+                    // The same quality that was picked (it used to always take the first one, which could be the one that failed).
+                    val want = Regex("/live[^/]*/[^/]*?(\\d{3,4}p)[^/]*/index").find(ch.url)?.groupValues?.get(1)?.let { if (it == "2160p") "4K" else it }
+                    val a = org.json.JSONArray(c.inputStream.bufferedReader().use { it.readText() })
+                    val all = (0 until a.length()).map { a.getJSONObject(it) }
+                    (all.firstOrNull { it.optString("label") == want } ?: all.first()).getString("url") + "&seg=1"
                 }.getOrNull()
             } else withContext(Dispatchers.IO) {
                 runCatching {
