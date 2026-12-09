@@ -1248,8 +1248,10 @@ function closePlayer() {
 }
 
 // Leaving the app pauses the film (and so no "Now Playing" on the Dynamic Island), unless it's in picture-in-picture or a Together party.
+// Back after a while: the stream link has usually expired (some hosts then send a filler video instead), so load the source afresh at the same spot.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && P?.video && !P.video.paused && !document.pictureInPictureElement && !P.video.webkitPresentationMode?.includes("picture") && !document.querySelector(".tgbar")) P.video.pause();
+  if (document.hidden && P?.video && !P.video.paused && !document.pictureInPictureElement && !P.video.webkitPresentationMode?.includes("picture") && !document.querySelector(".tgbar")) { savePlayer(); P.video.pause(); P.hidAt = Date.now(); }
+  else if (!document.hidden && P?.hidAt) { const away = Date.now() - P.hidAt; P.hidAt = 0; if (away > 60000 && P.source && !EMBED[P.source]) { delete P.pre[P.source]; start(P.source, false); } }
 });
 
 function savePlayer() {
