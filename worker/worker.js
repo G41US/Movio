@@ -146,6 +146,13 @@ async function hls(req, env, url) {
   if (range) h.Range = range;
   const r = await fetch(u, { headers: h, redirect: "follow" });
   const ct = r.headers.get("content-type") || "";
+  // Whole video files (Nova's MP4s) are streamed straight through: reading hundreds of MB into memory crashes the worker.
+  if (/^video\/mp4/i.test(ct) || +(r.headers.get("content-length") || 0) > 20e6) {
+    const hh = new Headers(r.headers);
+    for (const [k, v] of Object.entries(CORS)) hh.set(k, v);
+    hh.delete("set-cookie");
+    return new Response(r.body, { status: r.status, headers: hh });
+  }
   // Playlists and segments are often disguised (.js, .png…): look at the bytes, not the name.
   const buf = await r.arrayBuffer();
   const head = new TextDecoder().decode(buf.slice(0, 7));
@@ -657,20 +664,26 @@ export default {
         const why = [];
         const imdb = await fetch(`https://api.themoviedb.org/3/${kind === "tv" ? "tv" : "movie"}/${id}/external_ids?api_key=${env.TMDB_KEY}`).then((r) => r.json()).then((d) => d?.imdb_id || "").catch(() => "");
         const base = { tmdbId: id, imdb_id: imdb, type: kind === "tv" ? "tv" : "movie", season: kind === "tv" ? se : null, episode: kind === "tv" ? ep : null };
-        const all = (await Promise.all(NOVA.map((pr) => novaGet("/api/sources", { ex_lang: false, provider: pr, ...base }).then((d) => (d?.sources || []).map((x) => ({ ...x, pr }))).catch(() => []))))
-          .flat().filter((x) => /^https:/.test(x.url || "") && x.type !== "embed" && !/hindi|tamil|telugu|vietsub|dub/i.test(x.quality || "") && !(/\bsub\b/i.test(x.quality || "") && !/english/i.test(x.quality || "")));
+        const all = (await Promise.all(NOVA.map((pr) => novaGet("/api/sources", { ex_lang: false, provider: pr, ...base }).then((d) => { why.push(`${pr}: ${d?.sources?.length ?? JSON.stringify(d).slice(0, 80)}`); return (d?.sources || []).map((x) => ({ ...x, pr })); }).catch((e) => { why.push(`${pr}: ${e}`); return []; }))))
+          .flat().filter((x) => /^https:/.test(x.url || "") && !/hguider/i.test(x.quality || "") && x.type !== "embed" && !/hindi|tamil|telugu|kannada|malayalam|bengali|vietsub|dub/i.test(x.quality || "") && !/\[(?!english|original)[a-z]{4,}\]/i.test(x.quality || "") && !(/\bsub\b/i.test(x.quality || "") && !/english/i.test(x.quality || "")));
         const q = (x) => parseInt(String(x.quality || "").match(/(\d{3,4})p/i)?.[1] || 0);
         // Sharpest first (1080p tops: 4K files are huge), the finder's own order breaking ties.
         all.sort((a, b) => Math.min(q(b), 1080) - Math.min(q(a), 1080) || NOVA.indexOf(a.pr) - NOVA.indexOf(b.pr));
-        for (const x of all.slice(0, 8)) {
+        // Checked all at once (each host answers in its own time); the best one that answers wins.
+        const h264 = url.searchParams.has("h264");
+        const tries = await Promise.all(all.filter((x) => !(h264 && (x.pr === "mahalala" || /h265|hevc/i.test(x.url))))  /* MovieBox files are all H.265 */.slice(0, 10).map(async (x) => {
           const mp4 = x.type === "mp4" || /\.mp4(\?|$)/.test(x.url);
-          if (url.searchParams.has("h264") && /h265|hevc/i.test(x.url)) { why.push(`${x.pr} ${x.quality}: H.265, skipped`); continue; }
-          const ref = x.headers?.Referer || x.headers?.referer || "";
-          const r = await fetch(x.url, { headers: { "User-Agent": UA, ...(ref ? { Referer: ref } : {}), ...(mp4 ? { Range: "bytes=0-1" } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+          const ref = x.headers?.Referer || x.headers?.referer || "https://nxsha.space/";  // its hosts only answer the site's own player
+          const r = await fetch(x.url, { headers: { "User-Agent": UA, ...(ref ? { Referer: ref, Origin: new URL(ref).origin } : {}), ...(mp4 ? { Range: "bytes=0-1" } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => null);
           const head = r && r.ok ? (mp4 ? "mp4" : (await r.text()).slice(0, 7)) : "";
           why.push(`${x.pr} ${x.quality} ${x.type}: ${r ? r.status : "no answer"} ${head}`);
-          if (head === "#EXTM3U") return json200({ ok: true, url: await hlsLink(env, url.origin, x.url, ref), quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
-          if (head === "mp4") return json200({ ok: true, url: await hlsLink(env, url.origin, x.url, ref) + "#mp4", direct: x.url, quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
+          return { x, ref, head };
+        }));
+        const win = tries.find((t) => t.head === "#EXTM3U" || t.head === "mp4");
+        if (win) {
+          const { x, ref, head } = win;
+          return json200({ ok: true, url: (await hlsLink(env, url.origin, x.url, ref)) + (head === "mp4" ? "#mp4" : ""), ...(head === "mp4" ? { direct: x.pr === "mahalala" ? x.url : await hlsLink(env, url.origin, x.url, ref) } : {}),  // only MovieBox files open without the site's referer
+            quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
         }
         return json200({ ok: false, ...(url.searchParams.has("why") ? { why, found: all.length } : {}) });
       }
@@ -719,7 +732,8 @@ export default {
 };
 
 // ---------- nxsha (Nova): its API takes and gives CryptoJS-style AES (passphrase from its own player script) ----------
-const NOVA = ["mahalala", "purstream", "nitro", "icemango", "streamflix", "castle", "vixolity", "watchout", "awsind"];
+// purstream (bot wall), icemango (blocks Cloudflare) and nitro's "hguider" copies never answer the helper, so they are left out.
+const NOVA = ["mahalala", "castle", "nitro", "vixolity", "watchout", "awsind", "streamflix"];  // streamflix last: .mkv files that Safari can't play
 const NOVA_PW = new TextEncoder().encode("38c8cd65d781936f4b9fe1fd985234fd7335699855051abf76ea3493bcfc0120");
 async function novaKey(salt) {
   let d = new Uint8Array(0), x = new Uint8Array(0);
