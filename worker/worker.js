@@ -48,7 +48,7 @@ function footballRank(league) {
   if (/youth|u-?1\d|u-?2\d|reserve|women|primavera/i.test(league)) return 99;
   const order = [/^uefa champions league$/i, /english premier league|^premier league$/i, /la ?liga/i, /italian serie a|^serie a$/i, /german bundesliga|^bundesliga$/i, /ligue 1/i,
     /europa league/i, /conference league/i, /fa cup|carabao|efl cup|league cup/i, /copa del rey|coppa italia|dfb|coupe de france/i, /world cup|euro 20|nations league|afcon|africa cup/i,
-    /championship/i, /saudi|mls|eredivisie|primeira|npfl|nigeria|brasileir|argentin/i, /champions league|super lig|scottish/i];
+    /english championship|efl championship/i, /saudi|mls|eredivisie|primeira|npfl|nigeria|brasileir|argentin/i, /champions league|super lig|scottish/i];
   const i = order.findIndex((r) => r.test(league));
   return i < 0 ? 50 : i;
 }
