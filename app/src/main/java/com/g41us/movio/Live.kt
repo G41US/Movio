@@ -540,7 +540,9 @@ class LivePlayerActivity : ComponentActivity() {
             systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         i = intent.getIntExtra("i", 0).coerceIn(0, list.lastIndex)
-        exo = ExoPlayer.Builder(this).build()
+        // Live: keep a 20–60s cushion and wait for 8s after a stall, so a slow patch doesn't play-stop-play every few seconds.
+        exo = ExoPlayer.Builder(this).setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(20_000, 60_000, 2_500, 8_000).build()).build()
         view = PlayerView(this).apply { useController = false; player = exo; setBackgroundColor(android.graphics.Color.BLACK); keepScreenOn = true }
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_READY) { state = "playing"; played = true } }
@@ -612,7 +614,8 @@ class LivePlayerActivity : ComponentActivity() {
                 .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(10_000).setReadTimeoutMs(15_000)
             exo.setMediaSource(HlsMediaSource.Factory(UnwrapDataSource.Factory(ds))
                 // Ride out short network drops (a live chunk gets several tries before it counts as an error).
-                .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)).createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build()))
+                .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)).createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8)
+                    .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20_000).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()).build()))
             exo.prepare(); exo.playWhenReady = true
             delay(20_000)
             if (t == token && state == "tuning") failed()

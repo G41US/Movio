@@ -734,7 +734,7 @@ function livePlay(list, i) {
       const native = v.canPlayType("application/vnd.apple.mpegurl") && !(window.MediaSource || window.ManagedMediaSource);
       if (!native) await loadHls().catch(() => {});
       if (!native && window.Hls?.isSupported()) {
-        const h = new Hls({ liveSyncDurationCount: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1, ...(x.unwrap ? { fLoader: unwrapLoader() } : {}) });
+        const h = new Hls({ liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 12, maxBufferLength: 40,  /* stay further behind live: fewer stalls */ manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1, ...(x.unwrap ? { fLoader: unwrapLoader() } : {}) });
         me.hls = h; h.loadSource(src); h.attachMedia(v);
         h.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
         h.on(Hls.Events.ERROR, (_, d) => {

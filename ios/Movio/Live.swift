@@ -485,6 +485,10 @@ final class LivePlayer: ObservableObject {
             guard t == token else { return }
             guard let url else { state = "off"; return }
             let item = AVPlayerItem(asset: AVURLAsset(url: url, options: headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]))
+            // Stay ~20s behind live with a bigger buffer, so a slow patch doesn't stall every few seconds.
+            item.preferredForwardBufferDuration = 20
+            item.automaticallyPreservesTimeOffsetFromLive = true
+            item.configuredTimeOffsetFromLive = CMTime(seconds: 20, preferredTimescale: 1)
             obs = item.observe(\.status) { [weak self] it, _ in
                 Task { @MainActor in
                     guard let self, t == self.token else { return }
