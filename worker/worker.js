@@ -693,8 +693,8 @@ export default {
       if (p.startsWith("/main/")) {
         const [kind, id, se, ep] = p.slice(6).split("/");
         const own = await vidzee(kind, id, se, ep);
-        // Its servers now turn away Cloudflare (this helper), so apps also get the link itself to fetch from their own connection.
-        if (own) return json200({ ok: true, url: await hlsLink(env, url.origin, own, "https://player.vidzee.wtf/"), src: own, ref: "https://player.vidzee.wtf/", tracks: [] });
+        // Its servers now turn away Cloudflare (this helper): browsers play it through the Supabase relay, the apps fetch it themselves.
+        if (own) return json200({ ok: true, url: `https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf?v=${encodeURIComponent(own)}`, src: own, ref: "https://player.vidzee.wtf/", tracks: [] });
         const q = kind === "tv" ? `type=tv&tmdb=${id}&s=${se}&e=${ep}` : `type=movie&tmdb=${id}`;
         const d = await fetch(`https://vidzy-0aej.onrender.com/api/stream?${q}`, { headers: { "User-Agent": UA } }).then((r) => r.json()).catch(() => null);
         const src = d && d.available !== false && (d.m3u8 || ((d.sources || []).find((x) => x && x.url) || {}).url);
