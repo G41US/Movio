@@ -795,8 +795,8 @@ async function vidzee(kind, id, se, ep) {
     if (!t.ok || !(await t.text()).startsWith("#EXTM3U")) throw 0;
     return u;
   };
-  // English first; "peak" last, since it can hand over a Polish voice-over copy (heard on The Mentalist).
-  return one("v6:English").catch(() => Promise.any(["dcloud", "tik"].map(one))).catch(() => one("peak")).catch(() => null);
+  // English only: "peak" and "dcloud" (language "Auto") hand over Polish voice-over copies (heard on The Mentalist).
+  return one("v6:English").catch(() => one("tik")).catch(() => null);
 }
 
 
