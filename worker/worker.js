@@ -520,7 +520,9 @@ export default {
         const page = kind === "tv" ? `${CLUB}/tv/${id}-${parts[2]}-${parts[3]}` : `${CLUB}/movie/${id}`;
         const api = kind === "tv" ? `${CLUB}/api/vidora/v1/tv/${id}/${parts[2]}/${parts[3]}` : `${CLUB}/api/vidora/v1/movie/${id}`;
         const r = await fetch(api, { headers: { "x-player-key": CLUB_KEY, Referer: page, "User-Agent": UA, Accept: "application/json" } });
-        const o = await r.json().catch(() => null);
+        const txt = await r.text();
+        if (url.searchParams.has("why")) return json200({ ok: false, why: [r.status + " " + txt.slice(0, 300)] });
+        const o = (() => { try { return JSON.parse(txt); } catch { return null; } })();
         const src = o && o.sources && o.sources[0];
         if (!src || !src.url) return new Response(JSON.stringify({ ok: false }), { headers: { ...CORS, "Content-Type": "application/json" } });
         const tracks = (src.tracks || []).filter((t) => t.file).map((t) => ({ label: t.label || "", file: new URL(t.file, CLUB).href }));
@@ -632,8 +634,8 @@ export default {
         const [kind, id, se, ep] = p.slice(7).split("/");
         const q = kind === "tv" ? `tmdb=${id}&season=${se}&episode=${ep}` : `tmdb=${id}`;
         const H = { "User-Agent": UA, Origin: "https://flaxmovies.xyz", Referer: "https://flaxmovies.xyz/" };
-        const lists = await Promise.all(["vidnest", "rivestream", "hdhub", "castel", "streamflix", "screenscape", "als"].map((pr) =>
-          fetch(`https://cutiepi.forilas852.workers.dev/${pr}?${q}`, { headers: H, signal: AbortSignal.timeout(9000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+        const lists = await Promise.all(["xpass", "vidnest", "rivestream", "hdhub", "castel", "streamflix", "screenscape", "als"].map((pr) =>
+          fetch(`https://cutiepi.forilas852.workers.dev/${pr}?${q}`, { headers: H, signal: AbortSignal.timeout(15000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
         const all = lists.flatMap((d) => (d && d.success ? Object.values(d.sources || {}) : []))
           .filter((x) => x && /^https:/.test(x.url || "") && x.status !== "offline" && !(x.httpStatus >= 400));
         // English (or the film's own language) first, then the sharpest picture, then the finder's own rating.
