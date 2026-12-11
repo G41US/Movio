@@ -51,7 +51,10 @@ object Source {
                 val x = t!!.getJSONObject(i); val f = x.optString("file"); val l = x.optString("label", "Subtitles")
                 if (!f.startsWith("http")) null else Subtitle("$l · $name", if (Regex("eng|english", RegexOption.IGNORE_CASE).containsMatchIn(l)) "en" else "und", f)
             }
-            Playable(url, subs, emptyMap())
+            // A link the app fetches itself, with the site's own referrer (for hosts that refuse the helper).
+            val src = o.optString("src"); val ref = o.optString("ref")
+            if (src.startsWith("http") && ref.startsWith("http")) Playable(src, subs, mapOf("Referer" to ref, "Origin" to ref.trimEnd('/'), "User-Agent" to UA))
+            else Playable(url, subs, emptyMap())
         } catch (_: Exception) { null } finally { c.disconnect() }
     }
 
