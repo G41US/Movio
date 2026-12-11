@@ -694,7 +694,7 @@ export default {
         const [kind, id, se, ep] = p.slice(6).split("/");
         const own = await vidzee(kind, id, se, ep);
         // Its servers now turn away Cloudflare (this helper): browsers play it through the Supabase relay, the apps fetch it themselves.
-        if (own) return json200({ ok: true, url: `https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf?v=${encodeURIComponent(own)}`, src: own, ref: "https://player.vidzee.wtf/", tracks: [] });
+        if (own) return json200({ ok: true, url: /planetaryodyssey\.xyz/.test(own) ? `https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf?v=${encodeURIComponent(own)}` : await hlsLink(env, url.origin, own, "https://player.vidzee.wtf/"), src: own, ref: "https://player.vidzee.wtf/", tracks: [] });
         const q = kind === "tv" ? `type=tv&tmdb=${id}&s=${se}&e=${ep}` : `type=movie&tmdb=${id}`;
         const d = await fetch(`https://vidzy-0aej.onrender.com/api/stream?${q}`, { headers: { "User-Agent": UA } }).then((r) => r.json()).catch(() => null);
         const src = d && d.available !== false && (d.m3u8 || ((d.sources || []).find((x) => x && x.url) || {}).url);
@@ -795,8 +795,8 @@ async function vidzee(kind, id, se, ep) {
     if (!t.ok || !(await t.text()).startsWith("#EXTM3U")) throw 0;
     return u;
   };
-  // Ask every server at once; the first that really answers wins.
-  return Promise.any(["peak", "dcloud", "tik", "v6:English"].map(one)).catch(() => null);
+  // English first; "peak" last, since it can hand over a Polish voice-over copy (heard on The Mentalist).
+  return one("v6:English").catch(() => Promise.any(["dcloud", "tik"].map(one))).catch(() => one("peak")).catch(() => null);
 }
 
 
