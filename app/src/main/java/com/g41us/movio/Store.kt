@@ -83,6 +83,11 @@ class Store private constructor(context: Context) {
 
     fun posKey(t: Title, season: Int, episode: Int) = if (t.kind == Kind.TV) "${t.key}:$season:$episode" else t.key
 
+    /** When playback last stopped (ms): a quick relaunch picks the film back up. */
+    var leftAt: Long
+        get() = prefs.getLong("left_at", 0L)
+        set(v) { prefs.edit().putLong("left_at", v).apply() }
+
     /** Where playback stopped, so it can resume there. */
     fun savePosition(key: String, positionMs: Long, durationMs: Long) {
         if (durationMs <= 0) return

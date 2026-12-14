@@ -1857,6 +1857,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         savePosition()
+        if (phase == Phase.NATIVE) store.leftAt = System.currentTimeMillis()
         if (!(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)) { exo.pause(); pagePlayer?.pause() }
         CookieManager.getInstance().flush()
     }

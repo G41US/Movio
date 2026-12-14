@@ -82,6 +82,14 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("demo_upnext", false)) startActivity(Intent(this, PlayerActivity::class.java)
             .putExtra("id", 1399).putExtra("kind", "TV").putExtra("name", "Game of Thrones").putExtra("s", 1).putExtra("e", 2).putExtra("demo", true))
         Tmdb.kids = Store.get(this).kids
+        // Android closes Movio in the background (e.g. when another app opens); if it was playing a moment ago, go back to it.
+        val store = Store.get(this)
+        if (savedInstanceState == null && intent.getStringExtra("open_kind") == null && System.currentTimeMillis() - store.leftAt < 10 * 60_000L) {
+            store.continueWatching.firstOrNull()?.let { p ->
+                val (pos, dur) = store.position(store.posKey(p.title, p.season, p.episode)) ?: (0L to 0L)
+                if (pos > 30_000 && (dur <= 0 || pos < dur - 60_000)) PlayerActivity.start(this, p.title, p.season, p.episode)
+            }
+        }
         AdBlock.warm(this)
         Ping.open(this)
         Tmdb.diskDir = File(filesDir, "tmdb").apply { mkdirs() }
