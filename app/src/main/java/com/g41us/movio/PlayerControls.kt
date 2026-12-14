@@ -517,11 +517,11 @@ fun PlayerControls(player: Player, host: PlayerHost, visible: Boolean, onVisible
                         }
                     }
                     Sheet.SUBTITLES -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Options(choices(player, Sheet.SUBTITLES)) { sheet = null; touch() }
-                        Spacer(Modifier.height(8.dp))
                         SettingRow("Subtitle style", "${SubStyleNames[host.subStyle]} · ${SubColorNames[host.subColor]} · ${listOf("S", "M", "L", "XL")[host.subSize]}", R.drawable.ic_cc) { sheet = Sheet.STYLE }
                         SettingRow("Auto-sync", host.subSync, R.drawable.ic_refresh) { }
                         SettingRow("Timing", if (host.subOffset == 0L) "No change" else "%+.1fs".format(host.subOffset / 1000f), R.drawable.ic_speed) { sheet = Sheet.STYLE }
+                        Spacer(Modifier.height(8.dp))
+                        Options(choices(player, Sheet.SUBTITLES)) { sheet = null; touch() }
                     }
                     Sheet.STYLE -> Column(Modifier.verticalScroll(rememberScrollState())) {
                         SubtitlePreview(host)
