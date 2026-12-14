@@ -1810,10 +1810,10 @@ function pickSub(x) {
 function subsMenu() {
   const ready = P.tracks.filter((x) => x.node);
   sheet("Subtitles", [
-    { label: "Off", on: !P.sub, fn: () => pickSub(null) },
-    ...ready.map((x) => ({ label: x.label, on: x === P.sub, fn: () => pickSub(x) })),
     ...[["Size: Small", 0.8], ["Size: Medium", 1], ["Size: Large", 1.25]].map(([label, k]) => ({ label, on: subSize() === k, fn: () => setSubSize(k) })),
     { label: "Timing…", on: false, fn: () => setTimeout(timingMenu, 50) },
+    { label: "Off", on: !P.sub, fn: () => pickSub(null) },
+    ...ready.map((x) => ({ label: x.label, on: x === P.sub, fn: () => pickSub(x) })),
   ]);
 }
 const subSize = () => +(localStorage.getItem("subSize") || 0.8);

@@ -1844,6 +1844,8 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pip = isInPictureInPictureMode
+        // Back from the PiP window only one player may keep going: the one on screen. Shortcut: not reproduced on a device yet.
+        if (!isInPictureInPictureMode) { if (phase == Phase.WEB) exo.pause() else pagePlayer?.pause() }
     }
 
     override fun onStart() { super.onStart(); party?.wake() }
