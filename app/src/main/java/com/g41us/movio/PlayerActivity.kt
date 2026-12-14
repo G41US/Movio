@@ -541,6 +541,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun updateLabel() { label = if (kind == Kind.TV) "$name · S$season E$episode" else name }
+    private var resumeApplied = false
     private fun posKey() = title?.let { store.posKey(it, season, episode) } ?: "${kind.api}:$id${if (kind == Kind.TV) ":$season:$episode" else ""}"
 
     // ---------- Sources ----------
@@ -931,6 +932,8 @@ class PlayerActivity : ComponentActivity() {
             .let { if (source.name.startsWith("Wave")) UnwrapDataSource.Factory(it) else it }
         exo.setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
         exo.prepare()
+        // Setting the source starts from 0, so a relaunch puts the saved spot back here, once.
+        if (!resumeApplied && party == null) { resumeApplied = true; store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } } }
         lastHeaders = headers
         previewSource = { DefaultMediaSourceFactory(data).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
         releasePreview()
