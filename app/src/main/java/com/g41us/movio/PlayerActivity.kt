@@ -1174,9 +1174,13 @@ class PlayerActivity : ComponentActivity() {
         sv.setApplyEmbeddedStyles(false)
     }
 
-    /** Subtitles sit higher while the controls are showing so they never collide. */
+    /** Subtitles sit higher while the controls are showing so they never collide. On TV they sit at the top. */
     private fun placeSubtitles() {
-        subView?.setBottomPaddingFraction(if (controlsVisible && (phase == Phase.NATIVE || pagePlayer != null)) .24f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+        subView?.setBottomPaddingFraction(when {
+            tvDevice -> .85f // shortcut: bottom padding stands in for a top anchor, tune if cues clip the top edge
+            controlsVisible && (phase == Phase.NATIVE || pagePlayer != null) -> .24f
+            else -> SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+        })
     }
 
     /** Manual timing on top of the automatic sync; applies instantly, no reload. */
