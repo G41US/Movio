@@ -1230,6 +1230,30 @@ let hlsLib = null;
 const loadHls = () => (hlsLib ||= new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "hls.min.js"; sc.onload = () => ok(window.Hls); sc.onerror = no; document.head.append(sc); }));
 const touch = matchMedia("(pointer: coarse)").matches;
 
+// Picture-in-picture window (Chrome/Edge): the player moves into it, so it keeps playing over other windows.
+let POP = null;
+const stageEl = () => (POP && !POP.closed && POP.document.getElementById("stage")) || document.getElementById("stage");
+const POP_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor"/></svg>';
+async function popOut() {
+  if (POP || !P?.video) return;
+  const win = await documentPictureInPicture.requestWindow({ width: 640, height: 360 }).catch(() => null);
+  if (!win || !P) return;
+  [...document.querySelectorAll('link[rel="stylesheet"], style')].forEach((n) => win.document.head.append(n.cloneNode(true)));
+  win.document.body.className = "playing";
+  win.document.body.style.cssText = "margin:0;background:#000;overflow:hidden";
+  const wrap = win.document.createElement("div");
+  wrap.className = "player";
+  wrap.append(document.getElementById("stage"));
+  win.document.body.append(wrap);
+  POP = win;
+  P.video.play().catch(() => {});
+  win.addEventListener("pagehide", () => {
+    POP = null;
+    const st = win.document.getElementById("stage");
+    const host = document.querySelector(".player");
+    if (st && host && P) { host.insertBefore(st, document.getElementById("pfoot")); P.video?.play().catch(() => {}); }
+  });
+}
 let P = null; // the open player
 let PARTY = null; // the watch party this player follows (together.js)
 
@@ -1250,8 +1274,8 @@ function closePlayer() {
 // Leaving the app pauses the film (and so no "Now Playing" on the Dynamic Island), unless it's in picture-in-picture or a Together party.
 // Back after a while: the stream link has usually expired (some hosts then send a filler video instead), so load the source afresh at the same spot.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && P?.video && !P.video.paused && !document.pictureInPictureElement && !P.video.webkitPresentationMode?.includes("picture") && !document.querySelector(".tgbar")) { savePlayer(); P.video.pause(); P.hidAt = Date.now(); }
-  else if (!document.hidden && P?.hidAt) { const away = Date.now() - P.hidAt; P.hidAt = 0; if (away > 60000 && P.source && !EMBED[P.source]) { delete P.pre[P.source]; start(P.source, false); } }
+  if (document.hidden && !POP && P?.video && !P.video.paused && !document.pictureInPictureElement && !P.video.webkitPresentationMode?.includes("picture") && !document.querySelector(".tgbar")) { savePlayer(); P.video.pause(); P.hidAt = Date.now(); }
+  else if (!document.hidden && P?.hidAt && !POP) { const away = Date.now() - P.hidAt; P.hidAt = 0; if (away > 60000 && P.source && !EMBED[P.source]) { delete P.pre[P.source]; start(P.source, false); } }
 });
 
 function savePlayer() {
@@ -1269,11 +1293,13 @@ async function player(kind, id, s, e) {
   const me = P;
   const pick = localStorage.getItem(`src:${key(t)}`);
   view.innerHTML = `<div class="player">
-    <div class="pbar"><button class="icon" id="pclose">${ICON.close}</button>
+    <div class="pbar"><button class="icon" id="pclose">${ICON.close}</button>${"documentPictureInPicture" in window && !touch ? `<button class="icon" id="popout" title="Picture in picture">${POP_ICON}</button>` : ""}
       <div class="tt"><b>${esc(t.name)}</b><small>${kind === "tv" ? `S${s} · E${e}` : esc(t.year || "")}</small></div></div>
     <div class="stage" id="stage"></div>
     <div class="pfoot" id="pfoot"></div></div>`;
+  if (POP && !POP.closed) { POP.document.body.replaceChildren(); const w = POP.document.createElement("div"); w.className = "player"; w.append(document.getElementById("stage")); POP.document.body.append(w); }
   document.getElementById("pclose").onclick = () => { closePlayer(); history.length > 1 ? history.back() : (location.hash = "#/"); };
+  const po = document.getElementById("popout"); if (po) po.onclick = popOut;
   // Still in cinemas: say so once it starts, so a cinema-filmed copy isn't a surprise.
   if (kind === "movie") (async () => {
     const c = id in cinemaCache ? cinemaCache[id] : cinemaOnly(await tmdb(`movie/${id}/release_dates`).catch(() => null));
@@ -1349,7 +1375,7 @@ async function firstReady(me) {
 
 /** Taking too long: each source with how it's doing, plus try again. */
 function slowPanel() {
-  const st = document.getElementById("stage");
+  const st = stageEl();
   if (!st || !P || P.playing) return;
   const me = P;
   const state = (n) => (me.source === n ? "Trying now" : me.tried.has(n) ? "Didn't play this title" : "Ready to try");
@@ -1363,7 +1389,7 @@ function slowPanel() {
 }
 
 function finding(text) {
-  const st = document.getElementById("stage");
+  const st = stageEl();
   if (!st || !P) return;
   if (st.querySelector(".slow")) return;  // the source list is up: leave it
   st.innerHTML = `<div class="finding"><img src="${img(P.t.backdrop, "w1280")}" alt=""><b style="font-size:22px">${esc(P.t.name)}</b><div class="spin"></div><span class="soft" style="font-size:13px;font-weight:600">${esc(text)}</span></div>`;
@@ -1386,7 +1412,7 @@ function embed(name) {
   const me = P;
   me.hls?.destroy(); me.hls = null;
   me.playing = true;   // no "taking longer" panel over it: if it doesn't play, Sources has the others
-  const st = document.getElementById("stage");
+  const st = stageEl();
   // Movio's own controls go over the site's player (taps never reach its ads): Swift takes orders from Movio's
   // page; Prime and VIP are reloaded at the right spot (see EMBED).
   const ctl = true;
@@ -1549,13 +1575,13 @@ function next() {
   const n = P.order.find((x) => !P.tried.has(x));
   if (n) return start(n, P.auto);
   if (Date.now() - P.began > 4000) return slowPanel();
-  const st = document.getElementById("stage");
+  const st = stageEl();
   if (st) st.innerHTML = `<div class="finding"><img src="${img(P.t.backdrop, "w1280")}" alt=""><b style="font-size:22px">${esc(P.t.name)}</b><span class="soft" style="font-size:13px;font-weight:600">No stream found right now. Try again later.</span></div>`;
 }
 
 function play(url) {
   const me = P;
-  const st = document.getElementById("stage");
+  const st = stageEl();
   me.hls?.destroy(); me.hls = null;
   // Laptops: the video's own full-screen button would leave Movio's subtitles behind, so full screen goes through Movio's (F, the chip, or a double-click).
   st.innerHTML = `<video playsinline controls ${touch ? "" : 'controlslist="nofullscreen"'} autoplay preload="auto" x-webkit-airplay="allow"></video><div class="subs"></div>`;
@@ -1682,6 +1708,7 @@ function nextEpisode() {
   if (PARTY) TG.episode(s, e);  // everyone in the party moves on together
   // Smart downloads: a watched downloaded episode is removed and the next one downloads.
   if (P.source === "Downloaded" && localStorage.getItem("smartdl") !== "0") { dlRemove(dlId(P.t, P.s, P.e)); dlStart(P.t, s, e); }
+  if ((POP && !POP.closed) || document.pictureInPictureElement) { player("tv", P.t.id, s, e); return; }  // a page reload would close the picture-in-picture window
   location.replace(playHref(P.t, s, e));
 }
 
@@ -1908,7 +1935,7 @@ const OSD_ICON = {
 };
 const clock = (t) => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`; };
 function osd(icon, text, sub, level) {
-  const st = document.getElementById("stage");
+  const st = stageEl();
   if (!st) return;
   let o = st.querySelector(".osd");
   if (!o) { o = document.createElement("div"); o.className = "osd"; st.append(o); }
@@ -1959,7 +1986,7 @@ window.addEventListener("keydown", (ev) => {
 // Up next, Netflix style: at the credits (or the last 20 s) the video shrinks into the corner and the next episode
 // fills the screen, with a button that fills up over 10 s and then plays it.
 function upNext(me) {
-  const v = me.video, st = document.getElementById("stage");
+  const v = me.video, st = stageEl();
   if (!v || !st || me.t.kind !== "tv" || me.noNext || !(v.duration > 0)) return;
   const count = me.episodes?.length || 0;
   if (count && me.e >= count && !(me.seasons > me.s)) return;
