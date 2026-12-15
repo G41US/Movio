@@ -1558,7 +1558,7 @@ function play(url) {
   const st = document.getElementById("stage");
   me.hls?.destroy(); me.hls = null;
   // Laptops: the video's own full-screen button would leave Movio's subtitles behind, so full screen goes through Movio's (F, the chip, or a double-click).
-  st.innerHTML = `<video playsinline controls ${touch ? "" : 'controlslist="nofullscreen" disablepictureinpicture'} autoplay preload="auto" x-webkit-airplay="allow"></video><div class="subs"></div>`;
+  st.innerHTML = `<video playsinline controls ${touch ? "" : 'controlslist="nofullscreen"'} autoplay preload="auto" x-webkit-airplay="allow"></video><div class="subs"></div>`;
   setSideways(touch);  // phones always watch sideways (turned for you if the phone is held upright)
   const v = st.querySelector("video");
   me.video = v;
