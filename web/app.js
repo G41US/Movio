@@ -1438,15 +1438,15 @@ const BOXED = new Set();   // none: Swift refused it too (it played boxed in the
 const EMBED_CMD = new Set(["Swift"]);
 /** Prime/VIP: start (or carry on) at a spot by reloading the player there; pausing leaves the picture behind. */
 function embedLoad(t, play = true) {
-  const e = P?.emb, f = document.querySelector("#stage iframe.embed");
+  const e = P?.emb, f = stageEl()?.querySelector("iframe.embed");
   if (!e || !f) return;
   Object.assign(e, { t, playing: false, at: Date.now(), hold: Date.now() + 4000, tapFirst: play });
-  document.querySelector("#stage .eover")?.classList.toggle("tap", play);
+  stageEl()?.querySelector(".eover")?.classList.toggle("tap", play);
   f.src = play ? EMBED[P.source](P.t, P.s, P.e, t) : "about:blank";
   embedDraw();
 }
 let embedTimer = 0;
-const embedFrame = () => document.querySelector("#stage iframe.embed")?.contentWindow;
+const embedFrame = () => stageEl()?.querySelector("iframe.embed")?.contentWindow;
 const embedNow = () => { const e = P?.emb; return e ? e.t + (e.playing ? (Date.now() - e.at) / 1000 : 0) : 0; };
 const embedSend = (command, extra = {}) => embedFrame()?.postMessage({ type: "PLAYER_COMMAND", command, ...extra }, "*");
 
@@ -1465,7 +1465,7 @@ window.addEventListener("message", (ev) => {
   // Just reloaded at a spot: its first reports can still say 0 / not playing yet.
   if (e.reload && e.hold > Date.now() && (Math.abs(t - e.t) > 5 || !playing)) return;
   Object.assign(e, { t, dur: dur > 0 ? dur : e.dur, playing, at: Date.now() });
-  const o = document.querySelector("#stage .eover");
+  const o = stageEl()?.querySelector(".eover");
   // Until it plays with sound, taps go through to the film itself (a phone only allows sound after a tap there).
   if (e.tapFirst && playing && d.muted !== true) { e.tapFirst = false; o?.classList.remove("tap"); e.wake?.(6000); }
   if (!e.live) {
@@ -1494,7 +1494,7 @@ async function embedSeek(t) {
 }
 
 function embedControls(me) {
-  const o = document.querySelector("#stage .eover"); if (!o) return;
+  const o = stageEl()?.querySelector(".eover"); if (!o) return;
   let idle = 0;
   const wake = (ms = 3500) => { o.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => me.emb?.playing && o.classList.add("idle"), ms); };
   o.onclick = (ev) => { if (ev.target === o) { o.classList.contains("idle") ? wake() : o.classList.add("idle"); } };
@@ -1515,7 +1515,7 @@ function embedControls(me) {
 function embedDraw() {
   const e = P?.emb; if (!e) return;
   const now = embedNow();
-  const o = document.querySelector("#stage .eover");
+  const o = stageEl()?.querySelector(".eover");
   if (o) {
     o.querySelector(".ebig").innerHTML = `<svg viewBox="0 0 24 24">${e.playing ? OSD_ICON.pause : OSD_ICON.play}</svg>`;
     if (!e.dragging) { o.querySelector(".et").textContent = clock(now); if (e.dur) o.querySelector(".eseek").value = Math.round((now / e.dur) * 1000); }
@@ -1811,7 +1811,7 @@ function build(x) {
 
 /** Draws the chosen subtitle line over the video. */
 function renderSub() {
-  const box = document.querySelector("#stage .subs");
+  const box = stageEl()?.querySelector(".subs");
   if (!box || !P) return;
   if (P.emb) {
     if (!P.sub && !P.userPicked && I.sub !== "off") { const x = P.tracks.find((y) => y.lang === I.sub && y.text); if (x) { P.sub = x; footer(); } }
