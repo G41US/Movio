@@ -660,6 +660,14 @@ export default {
         }
         return json200({ ok: false, ...(url.searchParams.has("why") ? { why, found: all.length } : {}) });
       }
+      // Goo: goojara's own copies (it has titles the others lack, e.g. The Boondocks); Wootly's plain MP4, played through here.
+      if (p.startsWith("/goo/")) {
+        const [kind, id, se, ep] = p.slice(5).split("/");
+        const why = [];
+        const u = await goo(env, kind, id, +se, +ep, why).catch((e) => (why.push(String(e)), null));
+        if (u) return json200({ ok: true, url: (await hlsLink(env, url.origin, u, "https://web.wootly.ch/")) + "#mp4", tracks: [] });
+        return json200({ ok: false, ...(url.searchParams.has("why") ? { why } : {}) });
+      }
       // Nova: nxsha's finder (about fifteen hosts, incl. MovieBox's plain MP4 files); the best working link, played through here.
       if (p.startsWith("/nova/")) {
         const [kind, id, se, ep] = p.slice(6).split("/");
@@ -1019,4 +1027,63 @@ export class Room {
   }
   async webSocketError(ws) { await this.webSocketClose(ws); }
   async alarm() { if (!this.state.getWebSockets().length) await this.storage.deleteAll(); else await this.storage.setAlarm(Date.now() + 24 * 3600e3); }
+}
+
+/** goojara: search by title, pick the show or film by year, then the episode, then its Wootly host's MP4 link. */
+const GOO = "https://ww1.goojara.to", GUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+async function goo(env, kind, id, se, ep, why) {
+  const t = await fetch(`https://api.themoviedb.org/3/${kind === "tv" ? "tv" : "movie"}/${id}?api_key=${env.TMDB_KEY}`).then((r) => r.json());
+  const name = t.name || t.title || "", year = (t.first_air_date || t.release_date || "").slice(0, 4);
+  if (!name) throw new Error("no title");
+  const jar = {};
+  const keep = (r) => { for (const c of r.headers.getSetCookie?.() || []) { const [kv] = c.split(";"); const i = kv.indexOf("="); jar[kv.slice(0, i)] = kv.slice(i + 1); } return r; };
+  const ck = () => Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; ");
+  const get = (path, ref = GOO + "/") => fetch(GOO + path, { headers: { "User-Agent": GUA, Referer: ref, Cookie: ck() } }).then(keep).then((r) => r.text());
+  const post = (body, ref = GOO + "/") => fetch(GOO + "/xmre.php", { method: "POST", headers: { "User-Agent": GUA, Referer: ref, Origin: GOO, Cookie: ck(), "Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "XMLHttpRequest" }, body }).then(keep).then((r) => r.text());
+  const page = async (path, ref) => { const h = await get(path, ref); const m = h.match(/_3chk\('([^']+)','([^']+)'\)/); if (m) jar[m[1]] = m[2]; return h; };
+  const home = await page("/");
+  const z = home.match(/id="res"[^>]*data-ins="([^"]+)"/)?.[1], x = home.match(/x=([0-9a-f]+)&q=/)?.[1];
+  if (!z || !x) throw new Error("no search tokens");
+  const hits = [...(await post(`z=${z}&x=${x}&q=${encodeURIComponent(name.slice(0, 50))}`)).matchAll(/href="\/(\w+)"><div class="(it|im)"><strong>([^<]*)<\/strong>\s*\((\d{4})\)/g)]
+    .map((m) => ({ path: "/" + m[1], tv: m[2] === "it", name: m[3].replace(/&amp;/g, "&"), year: m[4] }))
+    .filter((h) => h.tv === (kind === "tv"));
+  const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const hit = hits.find((h) => norm(h.name) === norm(name) && Math.abs(+h.year - +year) <= 1) || hits.find((h) => Math.abs(+h.year - +year) <= 1 && norm(h.name).includes(norm(name)));
+  why.push(`search ${name} ${year}: ${hits.length} hits, ${hit ? hit.path : "none"}`);
+  if (!hit) return null;
+  let path = hit.path, ref = GOO + "/";
+  if (kind === "tv") {
+    const show = await page(path);
+    const tid = show.match(/id="seon" data-id="(\d+)"/)?.[1];
+    const list = await post(`s=${se}&t=${tid}`, GOO + path);
+    const m = [...list.matchAll(/<span class="sea">\s*0*(\d+)<\/span><span>Season (\d+)<\/span><\/div><div class="snfo"><h1><a href="(\/\w+)"/g)].find((m) => +m[1] === ep && +m[2] === se);
+    why.push(`episode S${se}E${ep}: ${m ? m[3] : "not listed"}`);
+    if (!m) return null;
+    ref = GOO + path; path = m[3];
+  }
+  const epPage = await page(path, ref);
+  const hosts = [...epPage.matchAll(/href="(https:\/\/[^"]*go\.php\?url=[^"]+)">\s*([A-Za-z]+)/g)].map((m) => ({ go: m[1], name: m[2].toLowerCase() }));
+  why.push(`hosts: ${hosts.map((h) => h.name).join(",")}`);
+  for (const h of hosts.filter((h) => h.name === "wootly")) {
+    const v = (await fetch(h.go, { headers: { "User-Agent": GUA, Referer: GOO + path, Cookie: ck() }, redirect: "manual" })).headers.get("location")?.match(/wootly\.ch\/\?v=(\w+)/)?.[1];
+    if (!v) continue;
+    for (let i = 0; i < 3; i++) { const f = await wootly(v).catch(() => null); why.push(`wootly ${v} try ${i + 1}: ${f ? "ok" : "no"}`); if (f) return f; }
+  }
+  return null;
+}
+/** Wootly hands out its file only after its own page is opened, its play form sent, and a short pause. */
+async function wootly(v) {
+  const jar = {};
+  const keep = (r) => { for (const c of r.headers.getSetCookie?.() || []) { const [kv] = c.split(";"); const i = kv.indexOf("="); jar[kv.slice(0, i)] = kv.slice(i + 1); } return r; };
+  const h = (ref, more = {}) => ({ "User-Agent": GUA, Referer: ref, Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; "), ...more });
+  const e = (await fetch(`https://www.wootly.ch/?v=${v}`, { headers: h("https://ww1.goojara.to/") }).then(keep).then((r) => r.text())).match(/https:\/\/web\.wootly\.ch\/e\/[^"]+/)?.[0];
+  if (!e) return null;
+  await fetch(e, { headers: h("https://www.wootly.ch/") }).then(keep).then((r) => r.text());
+  const pg = await fetch(e, { method: "POST", headers: h(e, { "Content-Type": "application/x-www-form-urlencoded", Origin: "https://web.wootly.ch" }), body: "qdfx=1" }).then(keep).then((r) => r.text());
+  const vd = pg.match(/vd="([^"]+)"/)?.[1], tk = pg.match(/tk="([^"]+)"/)?.[1];
+  if (!vd || !tk) return null;
+  const src = (await fetch(`https://web.wootly.ch/grabm?t=${tk}&id=${vd}`, { headers: h(e) }).then(keep).then((r) => r.text())).trim();
+  if (!/^https:/.test(src)) return null;
+  await new Promise((r) => setTimeout(r, 1500));
+  return (await fetch(src, { headers: h(e, { Range: "bytes=0-1" }), redirect: "manual" })).headers.get("location") || null;
 }
