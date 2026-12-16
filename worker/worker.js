@@ -1041,8 +1041,10 @@ async function goo(env, kind, id, se, ep, why) {
   const get = (path, ref = GOO + "/") => fetch(GOO + path, { headers: { "User-Agent": GUA, Referer: ref, Cookie: ck() } }).then(keep).then((r) => r.text());
   const post = (body, ref = GOO + "/") => fetch(GOO + "/xmre.php", { method: "POST", headers: { "User-Agent": GUA, Referer: ref, Origin: GOO, Cookie: ck(), "Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "XMLHttpRequest" }, body }).then(keep).then((r) => r.text());
   const page = async (path, ref) => { const h = await get(path, ref); const m = h.match(/_3chk\('([^']+)','([^']+)'\)/); if (m) jar[m[1]] = m[2]; return h; };
-  const home = await page("/");
-  const z = home.match(/id="res"[^>]*data-ins="([^"]+)"/)?.[1], x = home.match(/x=([0-9a-f]+)&q=/)?.[1];
+  let home = await page("/"), z = home.match(/id="res"[^>]*data-ins="([^"]+)"/)?.[1];
+  // A first visit can come without the search token; the second (with the site's cookies) has it.
+  for (let i = 0; i < 2 && !z; i++) { home = await page("/watch-series"); z = home.match(/id="res"[^>]*data-ins="([^"]+)"/)?.[1]; }
+  const x = home.match(/x=([0-9a-f]+)&q=/)?.[1];
   if (!z || !x) throw new Error(`no search tokens z=${z} x=${x} res=${home.indexOf("id=\"res\"")} xq=${home.indexOf("&x=")} len=${home.length} ` + home.slice(home.indexOf("shd") - 20, home.indexOf("shd") + 140));
   const hits = [...(await post(`z=${z}&x=${x}&q=${encodeURIComponent(name.slice(0, 50))}`)).matchAll(/href="\/(\w+)"><div class="(it|im)"><strong>([^<]*)<\/strong>\s*\((\d{4})\)/g)]
     .map((m) => ({ path: "/" + m[1], tv: m[2] === "it", name: m[3].replace(/&amp;/g, "&"), year: m[4] }))
