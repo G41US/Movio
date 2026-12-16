@@ -1043,7 +1043,7 @@ async function goo(env, kind, id, se, ep, why) {
   const page = async (path, ref) => { const h = await get(path, ref); const m = h.match(/_3chk\('([^']+)','([^']+)'\)/); if (m) jar[m[1]] = m[2]; return h; };
   const home = await page("/");
   const z = home.match(/id="res"[^>]*data-ins="([^"]+)"/)?.[1], x = home.match(/x=([0-9a-f]+)&q=/)?.[1];
-  if (!z || !x) throw new Error("no search tokens");
+  if (!z || !x) throw new Error("no search tokens: " + home.replace(/\s+/g, " ").slice(0, 160));
   const hits = [...(await post(`z=${z}&x=${x}&q=${encodeURIComponent(name.slice(0, 50))}`)).matchAll(/href="\/(\w+)"><div class="(it|im)"><strong>([^<]*)<\/strong>\s*\((\d{4})\)/g)]
     .map((m) => ({ path: "/" + m[1], tv: m[2] === "it", name: m[3].replace(/&amp;/g, "&"), year: m[4] }))
     .filter((h) => h.tv === (kind === "tv"));
