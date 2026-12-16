@@ -19,7 +19,7 @@ data class Playable(val url: String, val subtitles: List<Subtitle>, val headers:
  */
 object Source {
     /** Sources Movio's helper can hand over as a clean stream (no web page, no ads), like the web app. */
-    val HELPED = setOf("Club", "Mist", "Main", "Amber", "Nova")
+    val HELPED = setOf("Club", "Mist", "Main", "Amber", "Nova", "Goo")
 
     /**
      * Streams found ahead of time (a title's page is open, or you're on its Continue watching card), so pressing
@@ -44,6 +44,10 @@ object Source {
             c.connectTimeout = 10_000; c.readTimeout = 15_000
             if (c.responseCode !in 200..299) return@withContext null
             val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            // Goo: Wootly locks its file to whoever asks for it, so the app asks itself.
+            o.optString("wootly").takeIf { o.optBoolean("ok") && it.isNotEmpty() }?.let { v ->
+                return@withContext wootly(v)?.let { Playable(it, emptyList(), mapOf("Referer" to "https://web.wootly.ch/", "User-Agent" to UA)) }
+            }
             val url = o.optString("url")
             if (!o.optBoolean("ok") || !url.startsWith("http")) return@withContext null
             val t = o.optJSONArray("tracks")
@@ -56,6 +60,39 @@ object Source {
             if (src.startsWith("http") && ref.startsWith("http")) Playable(src, subs, mapOf("Referer" to ref, "Origin" to ref.trimEnd('/'), "User-Agent" to UA))
             else Playable(url, subs, emptyMap())
         } catch (_: Exception) { null } finally { c.disconnect() }
+    }
+
+    /** Wootly's file link: open its page, send its play form, wait a moment, then follow its source link. A few tries: it often says no. */
+    private fun wootly(v: String): String? {
+        val jar = mutableMapOf<String, String>()
+        fun req(u: String, ref: String, body: String? = null, range: Boolean = false): Pair<HttpURLConnection, String> {
+            val c = URL(u).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false; c.connectTimeout = 10_000; c.readTimeout = 15_000
+            c.setRequestProperty("User-Agent", UA); c.setRequestProperty("Referer", ref)
+            if (jar.isNotEmpty()) c.setRequestProperty("Cookie", jar.entries.joinToString("; ") { "${it.key}=${it.value}" })
+            if (range) c.setRequestProperty("Range", "bytes=0-1")
+            if (body != null) { c.requestMethod = "POST"; c.doOutput = true; c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded"); c.outputStream.use { it.write(body.toByteArray()) } }
+            c.headerFields["Set-Cookie"]?.forEach { k -> k.substringBefore(';').split('=', limit = 2).takeIf { it.size == 2 }?.let { jar[it[0]] = it[1] } }
+            val text = if (range || c.responseCode >= 300) "" else runCatching { c.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+            return c to text
+        }
+        repeat(3) {
+            runCatching {
+                jar.clear()
+                val e = Regex("https://web\\.wootly\\.ch/e/[^\"]+").find(req("https://www.wootly.ch/?v=$v", "https://ww1.goojara.to/").second)?.value ?: return@runCatching
+                req(e, "https://www.wootly.ch/")
+                val pg = req(e, e, "qdfx=1").second
+                val vd = Regex("vd=\"([^\"]+)\"").find(pg)?.groupValues?.get(1) ?: return@runCatching
+                val tk = Regex("tk=\"([^\"]+)\"").find(pg)?.groupValues?.get(1) ?: return@runCatching
+                val src = req("https://web.wootly.ch/grabm?t=$tk&id=$vd", e).second.trim()
+                if (!src.startsWith("https://")) return@runCatching
+                Thread.sleep(1500)
+                val (c, _) = req(src, e, range = true)
+                c.getHeaderField("Location")?.takeIf { it.startsWith("http") }?.let { c.disconnect(); return it }
+                c.disconnect()
+            }
+        }
+        return null
     }
 
     const val BASE = "https://vidsrc.party"

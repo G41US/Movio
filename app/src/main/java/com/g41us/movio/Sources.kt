@@ -40,6 +40,8 @@ object Sources {
         StreamSource("Amber", "https://movio-helper.g41us-jarvis.workers.dev/amber", hidden = true),
         // Nova: nxsha's finder (MovieBox's plain HD files and more), handed over by Movio's helper.
         StreamSource("Nova", "https://movio-helper.g41us-jarvis.workers.dev/nova"),
+        // Goo: goojara's copies (it has shows the others lack, e.g. The Boondocks); Wootly's file, fetched by the app itself.
+        StreamSource("Goo", "https://movio-helper.g41us-jarvis.workers.dev/goo"),
         // FlixMovie's VIP server.
         StreamSource("VIP", "https://embed.vidsrc.si/embed", hidden = true),
         // Anime only (AnimeWave's sources): subtitled and English-dubbed, by AniList id. Listed on anime titles.
@@ -59,7 +61,7 @@ object Sources {
     /** What plays first: new films start on Prime (HD), everything else as [first]. */
     fun lead(kind: Kind, year: String?, anime: Boolean = false) = order(kind, year, anime).first()
     /** New films: Amber, then Prime, Swift, VIP, Club and Main. New series: Club, then Main. Everything else: Main, then Club. */
-    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> = if (anime) listOf("Wave") + order(kind, year) + "Wave Dub" else if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Amber", "Prime", "Swift", "VIP", "Club", "Main", "Nova") else listOf(first(kind, year), second(kind, year), "Nova")
+    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> = if (anime) listOf("Wave") + order(kind, year) + "Wave Dub" else if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Amber", "Prime", "Swift", "VIP", "Club", "Main", "Nova", "Goo") else listOf(first(kind, year), second(kind, year), "Nova", "Goo")
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
     fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Prime", "Swift" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 
