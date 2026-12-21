@@ -3,6 +3,7 @@ import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 // Movio helper: lets the Movio web app reach the catalogue, subtitles and the direct stream service
 // from a browser (adds CORS), and keeps the API keys off the public page.
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS" };
+const SF = "https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const PARTY = "https://vidsrc.party";
 const CLUB = "https://moviesapi.to";
@@ -688,7 +689,10 @@ export default {
         const tries = await Promise.all(all.filter((x) => !(h264 && (x.pr === "mahalala" || /h265|hevc/i.test(x.url))))  /* MovieBox files are all H.265 */.slice(0, 10).map(async (x) => {
           const mp4 = x.type === "mp4" || /\.mp4(\?|$)/.test(x.url);
           const ref = x.headers?.Referer || x.headers?.referer || "https://nxsha.space/";  // its hosts only answer the site's own player
-          const r = await fetch(x.url, { headers: { "User-Agent": UA, ...(ref ? { Referer: ref, Origin: new URL(ref).origin } : {}), ...(mp4 ? { Range: "bytes=0-1" } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+          // These hosts turn away Cloudflare (this helper): they go through the Supabase relay, which sends nxsha's headers.
+          const relay = /(^|\.)(alessiorizzo0127\.workers\.dev|itsnitrox\.tech)$/.test(new URL(x.url).hostname) ? `${SF}?n=${encodeURIComponent(x.url)}` : "";
+          if (relay) x.relay = relay;
+          const r = await fetch(relay || x.url, { headers: { "User-Agent": UA, ...(ref && !relay ? { Referer: ref, Origin: new URL(ref).origin } : {}), ...(mp4 ? { Range: "bytes=0-1" } : {}) }, signal: AbortSignal.timeout(12000) }).catch(() => null);
           const head = r && r.ok ? (mp4 ? "mp4" : (await r.text()).slice(0, 7)) : "";
           why.push(`${x.pr} ${x.quality} ${x.type}: ${r ? r.status : "no answer"} ${head}`);
           return { x, ref, head };
@@ -696,6 +700,7 @@ export default {
         const win = tries.find((t) => t.head === "#EXTM3U" || t.head === "mp4");
         if (win) {
           const { x, ref, head } = win;
+          if (x.relay) return json200({ ok: true, url: x.relay + (head === "mp4" ? "#mp4" : ""), quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
           return json200({ ok: true, url: (await hlsLink(env, url.origin, x.url, ref)) + (head === "mp4" ? "#mp4" : ""), ...(head === "mp4" ? { direct: x.pr === "mahalala" ? x.url : await hlsLink(env, url.origin, x.url, ref) } : {}),  // only MovieBox files open without the site's referer
             quality: x.quality || "", tracks: [], ...(url.searchParams.has("why") ? { why } : {}) });
         }
