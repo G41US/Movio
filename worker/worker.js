@@ -624,7 +624,7 @@ export default {
             const t = await fetch(file, H(MIST + "/"));
             const master = t.ok ? await t.text() : "";
             if (!master.startsWith("#EXTM3U")) continue;
-            if (!(await mistPlays(file, master, H(MIST + "/")))) continue;
+            if (!(await whole(file, H(MIST + "/"), master))) continue;
             return json200({ ok: true, url: await hlsLink(env, url.origin, file, MIST + "/"), tracks: [] });
           } catch {}
         }
@@ -709,7 +709,7 @@ export default {
         const q = kind === "tv" ? `type=tv&tmdb=${id}&s=${se}&e=${ep}` : `type=movie&tmdb=${id}`;
         const d = await fetch(`https://vidzy-0aej.onrender.com/api/stream?${q}`, { headers: { "User-Agent": UA } }).then((r) => r.json()).catch(() => null);
         const src = d && d.available !== false && (d.m3u8 || ((d.sources || []).find((x) => x && x.url) || {}).url);
-        if (!src) return json200({ ok: false });
+        if (!src || !(await whole(src, { headers: { "User-Agent": UA, Referer: "https://player.vidzee.wtf/" } }))) return json200({ ok: false });
         return json200({ ok: true, url: await hlsLink(env, url.origin, src, "https://player.vidzee.wtf/"), tracks: [] });
       }
       // Peach: its player's stream API (backup API for films), played through here.
@@ -803,7 +803,10 @@ async function vidzee(kind, id, se, ep) {
     const u = d?.url;
     if (!u || !/^https:/.test(u)) throw 0;
     const t = await fetch(u, { headers: H });
-    if (!t.ok || !(await t.text()).startsWith("#EXTM3U")) throw 0;
+    const m = t.ok ? await t.text() : "";
+    if (!m.startsWith("#EXTM3U")) throw 0;
+    // planetaryodyssey turns this helper away (the relay and the apps fetch it), so only other hosts get their pieces checked.
+    if (!/planetaryodyssey\.xyz/.test(u) && !(await whole(u, { headers: H }, m))) throw 0;
     return u;
   };
   // English only: "peak" and "dcloud" (language "Auto") hand over Polish voice-over copies (heard on The Mentalist).
@@ -1075,15 +1078,23 @@ async function goo(env, kind, id, se, ep, why) {
   }
   return null;
 }
-/** Mist hands over playlists whose pieces are refused (copies moved to TikTok's servers): load one piece before trusting it. */
-async function mistPlays(file, master, h) {
+/**
+ * Copies kept on TikTok's servers lose pieces (they come back refused, or as a 1x1 picture): the player then skips
+ * and jumps, or stalls. Load a handful of pieces spread over the film and only trust a copy with at most one missing.
+ */
+async function whole(file, h, master = null) {
   try {
-    const first = (txt) => txt.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
-    let pl = master, base = file;
-    if (/#EXT-X-STREAM-INF/.test(master)) { base = new URL(first(master), file).href; pl = await fetch(base, h).then((r) => r.text()); }
-    const seg = first(pl);
-    if (!seg) return false;
-    const r = await fetch(new URL(seg, base).href, { ...h, headers: { ...h.headers, Range: "bytes=0-1023" }, signal: AbortSignal.timeout(10000) });
-    return r.ok;
+    const lines = (txt) => txt.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    let pl = master ?? await fetch(file, h).then((r) => r.text()), base = file;
+    if (/#EXT-X-STREAM-INF/.test(pl)) { base = new URL(lines(pl)[0], file).href; pl = await fetch(base, h).then((r) => r.text()); }
+    const segs = lines(pl);
+    if (!segs.length) return false;
+    const picks = [...new Set([0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((f) => Math.floor(f * (segs.length - 1))))];
+    const bad = (await Promise.all(picks.map(async (k) => {
+      const r = await fetch(new URL(segs[k], base).href, { ...h, headers: { ...h.headers, Range: "bytes=0-4095" }, signal: AbortSignal.timeout(10000) }).catch(() => null);
+      return !r || !r.ok || (await r.arrayBuffer()).byteLength < 1000;
+    }))).filter(Boolean).length;
+    return bad <= 1;
   } catch { return false; }
 }
+

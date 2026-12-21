@@ -1221,8 +1221,8 @@ const EMBED = {
 // New films start on Amber (a finder that hands over a plain stream, so Movio's own player runs it).
 // (Prime and VIP stay in the apps only: on the web they'd open an ad tab the browser won't let Movio stop.)
 const embedsFor = (t) => (t.kind === "movie" && firstSrc(t) === "Club" ? ["Amber"] : []);
-// Swift (the site's own player under Movio's controls) stays as an unseen last resort for new films.
-const lastFor = (t) => (t.kind === "movie" && firstSrc(t) === "Club" ? ["Swift"] : []);
+// No embedded last resort: Swift's player now shows a robot check you can't close and plays dubbed copies.
+const lastFor = () => [];
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
