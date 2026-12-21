@@ -622,7 +622,9 @@ export default {
             const file = arr && arr[0] && ((arr[0].sources || [])[0] || {}).file;
             if (!file || !/^https:/.test(file) || /cf-master|\.mp4($|\?)/.test(file)) continue;
             const t = await fetch(file, H(MIST + "/"));
-            if (!t.ok || !(await t.text()).startsWith("#EXTM3U")) continue;
+            const master = t.ok ? await t.text() : "";
+            if (!master.startsWith("#EXTM3U")) continue;
+            if (!(await mistPlays(file, master, H(MIST + "/")))) continue;
             return json200({ ok: true, url: await hlsLink(env, url.origin, file, MIST + "/"), tracks: [] });
           } catch {}
         }
@@ -1072,4 +1074,16 @@ async function goo(env, kind, id, se, ep, why) {
     if (v) return v;
   }
   return null;
+}
+/** Mist hands over playlists whose pieces are refused (copies moved to TikTok's servers): load one piece before trusting it. */
+async function mistPlays(file, master, h) {
+  try {
+    const first = (txt) => txt.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
+    let pl = master, base = file;
+    if (/#EXT-X-STREAM-INF/.test(master)) { base = new URL(first(master), file).href; pl = await fetch(base, h).then((r) => r.text()); }
+    const seg = first(pl);
+    if (!seg) return false;
+    const r = await fetch(new URL(seg, base).href, { ...h, headers: { ...h.headers, Range: "bytes=0-1023" }, signal: AbortSignal.timeout(10000) });
+    return r.ok;
+  } catch { return false; }
 }

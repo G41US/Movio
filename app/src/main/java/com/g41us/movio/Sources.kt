@@ -32,6 +32,8 @@ object Sources {
         StreamSource("Mist", "https://play.xpass.top/e", hidden = true),
         StreamSource("Nero", "https://vidfast.pro", hidden = true),
         StreamSource("Azute", "https://vidrock.to", hidden = true),
+        // Echo: vidsrc.su (from fmhy's list), caught from its page; plays The Boondocks and films the others miss.
+        StreamSource("Echo", "https://vidsrc.su", hidden = true),
         StreamSource("Flixify", "https://vidflix.club", hidden = true),
         // New films in HD (the servers 4 and 6 of solarmoviesz.org), caught from their page into Movio's player.
         StreamSource("Prime", "https://ythd.org/embed", hidden = true),
@@ -61,7 +63,7 @@ object Sources {
     /** What plays first: new films start on Prime (HD), everything else as [first]. */
     fun lead(kind: Kind, year: String?, anime: Boolean = false) = order(kind, year, anime).first()
     /** New films: Amber, then Prime, Swift, VIP, Club and Main. New series: Club, then Main. Everything else: Main, then Club. */
-    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> = if (anime) listOf("Wave") + order(kind, year) + "Wave Dub" else if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Amber", "Prime", "Swift", "VIP", "Club", "Main", "Nova", "Goo") else listOf(first(kind, year), second(kind, year), "Nova", "Goo")
+    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> = if (anime) listOf("Wave") + order(kind, year) + "Wave Dub" else if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Amber", "Prime", "Swift", "VIP", "Club", "Main", "Echo", "Nova", "Goo") else listOf(first(kind, year), second(kind, year), "Echo", "Nova", "Goo")
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
     fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Prime", "Swift" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 

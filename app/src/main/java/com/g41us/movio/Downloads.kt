@@ -207,13 +207,13 @@ object Downloads {
         val began = System.nanoTime()
         bg.launch {
             try {
-                val p = listOf(Sources.first(t.kind, t.year), Sources.second(t.kind, t.year), "Mist").firstNotNullOfOrNull { Source.viaHelper(it, t.kind, t.id, season, episode) }
+                val p = (listOf(Sources.first(t.kind, t.year), Sources.second(t.kind, t.year)) + Source.HELPED).distinct().firstNotNullOfOrNull { Source.viaHelper(it, t.kind, t.id, season, episode) }
                 if (p == null) { post(app) { done("Couldn't find this one to download. Try again later.") }; return@launch }
                 val subs = p.subtitles + runCatching { Subtitles.find(t.kind, t.id, season, episode) }.getOrDefault(emptyList())
                 val sub = subs.firstOrNull { it.lang == I18n.subLang } ?: subs.firstOrNull { it.lang == "en" }
                 if (stopped(id, began)) return@launch   // stopped while it was being found
                 notificationChannel(app)
-                post(app) { if (!stopped(id, began)) start(app, DownloadInfo(t, season, episode, p.headers, null), p.url, true, sub?.url, done) }
+                post(app) { if (!stopped(id, began)) start(app, DownloadInfo(t, season, episode, p.headers, null), p.url, !Regex("\\.mp4|#mp4").containsMatchIn(p.url), sub?.url, done) }
             } finally { queued.remove(id) }
         }
     }
