@@ -1,4 +1,5 @@
 import VIDZEE_WASM from "./vidzee.wasm";
+import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 // Movio helper: lets the Movio web app reach the catalogue, subtitles and the direct stream service
 // from a browser (adds CORS), and keeps the API keys off the public page.
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS" };
@@ -745,29 +746,24 @@ export default {
   },
 };
 
-// ---------- nxsha (Nova): its API takes and gives CryptoJS-style AES (passphrase from its own player script) ----------
+// ---------- nxsha (Nova): its API takes and gives "v7." messages, XChaCha20-Poly1305 sealed ----------
+// (key from the tiny WebAssembly in its player script, with "nxsha-route-token:v7" as the associated data)
 // purstream (bot wall), icemango (blocks Cloudflare) and nitro's "hguider" copies never answer the helper, so they are left out.
 const NOVA = ["mahalala", "castle", "nitro", "vixolity", "watchout", "awsind", "streamflix"];  // streamflix last: .mkv files that Safari can't play
-const NOVA_PW = new TextEncoder().encode("38c8cd65d781936f4b9fe1fd985234fd7335699855051abf76ea3493bcfc0120");
-async function novaKey(salt) {
-  let d = new Uint8Array(0), x = new Uint8Array(0);
-  while (d.length < 48) { x = new Uint8Array(await crypto.subtle.digest("MD5", new Uint8Array([...x, ...NOVA_PW, ...salt]))); d = new Uint8Array([...d, ...x]); }
-  return [await crypto.subtle.importKey("raw", d.slice(0, 32), "AES-CBC", false, ["encrypt", "decrypt"]), d.slice(32, 48)];
-}
+const NOVA_KEY = Uint8Array.from("de3babd9b742b41c5853aadb57add8e47b0d22e03b57e6f1634db2b77a402cef".match(/../g), (h) => parseInt(h, 16));
+const NOVA_AD = new TextEncoder().encode("nxsha-route-token:v7");
 const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 async function novaGet(path, o) {
-  const salt = crypto.getRandomValues(new Uint8Array(8));
-  const [k, iv] = await novaKey(salt);
-  const body = JSON.stringify({ ...o, _req_ts: Date.now(), _req_salt: Math.random().toString(36).slice(2, 12) });
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv }, k, new TextEncoder().encode(body)));
-  const q = b64u(new Uint8Array([...new TextEncoder().encode("Salted__"), ...salt, ...ct]));
-  const r = await fetch(`https://nxsha.space${path}?q=${q}`, { headers: { "User-Agent": UA, Referer: "https://nxsha.space/" }, signal: AbortSignal.timeout(15000) }).then((x) => x.json());
+  const n = crypto.getRandomValues(new Uint8Array(24));
+  const body = new TextEncoder().encode(JSON.stringify({ ...o, _req_ts: Date.now(), _req_salt: Math.random().toString(36).slice(2, 12) }));
+  const ct = xchacha20poly1305(NOVA_KEY, n, NOVA_AD).encrypt(body);
+  const q = "v7." + b64u(new Uint8Array([...n, ...ct]));
+  const r = await fetch(`https://nxsha.space${path}?q=${encodeURIComponent(q)}`, { headers: { "User-Agent": UA, Referer: "https://nxsha.space/" }, signal: AbortSignal.timeout(15000) }).then((x) => x.json());
   if (!r?._hash) return r;
-  let s = r._hash.replace(/-/g, "+").replace(/_/g, "/");
+  let s = r._hash.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
   while (s.length % 4) s += "=";
   const raw = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  const [k2, iv2] = await novaKey(raw.slice(8, 16));
-  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-CBC", iv: iv2 }, k2, raw.slice(16))));
+  return JSON.parse(new TextDecoder().decode(xchacha20poly1305(NOVA_KEY, raw.slice(0, 24), NOVA_AD).decrypt(raw.slice(24))));
 }
 
 // ---------- Vidzee's player: each server answers with a link sealed by a small WebAssembly decoder ----------
