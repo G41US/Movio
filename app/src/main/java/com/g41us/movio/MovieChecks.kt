@@ -24,13 +24,13 @@ internal object MovieChecks {
     private val client by lazy { OkHttpClient.Builder().followRedirects(false)
         .callTimeout(8, TimeUnit.SECONDS).build() }
     internal data class Result(val label: String, val mime: String? = null)
-    private fun check(url: String): Result = try {
+    internal fun check(url: String): Result = try {
         client.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) return@use Result("HTTP " + response.code)
             val bytes = response.peekBody(512).bytes()
             classify(bytes)
         }
-    } catch (_: java.io.IOException) { Result("Network error") }
+    } catch (e: java.io.IOException) { Result(e.javaClass.simpleName) }
 
     internal fun classify(bytes: ByteArray): Result {
         val prefix = bytes.toString(Charsets.UTF_8).trimStart()
@@ -43,15 +43,17 @@ internal object MovieChecks {
         }
     }
 
-    fun show(activity: ComponentActivity, id: Int) {
-        if (!BuildConfig.DEBUG || id <= 0) return
-        val urls = linkedMapOf(
+    internal fun urls(id: Int) = linkedMapOf(
             "VixSrc" to "https://vixsrc.to/api/movie/$id",
             "VidNest Easy" to "https://new.vidnest.fun/videasy/movie/$id",
             "Vimeus" to "https://vimeus.com/e/movie?tmdb=$id",
             "OneStream" to "https://1embed.cc/embed/movie/$id",
             "VidRock RU" to "https://vidrock.ru/api/movie/$id"
         )
+
+    fun show(activity: ComponentActivity, id: Int) {
+        if (!BuildConfig.DEBUG || id <= 0) return
+        val urls = urls(id)
         val layout = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val preview = PlayerView(activity)
         layout.addView(preview, -1, (150 * activity.resources.displayMetrics.density).toInt())
