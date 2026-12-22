@@ -64,12 +64,31 @@ class NativeMovieSmokeTest {
         }
         val control = render(android.net.Uri.fromFile(file).toString(), MimeTypes.VIDEO_MP4)
         Log.i("MovieSmoke", "Control = $control")
+        val testUrl = "https://media.example.org/sample.mp4"
+        val fixtures = mapOf(
+            "Movy" to """{"playlist":"https://media.example.org/playlist.m3u8"}""",
+            "Cinejoy" to """{"stream":{"qualities":[{"file":"$testUrl"}]}}""",
+            "Atlantic" to """{"sources":[{"url":"opaque"},{"type":"hls","url":"https://media.example.org/hls"}]}""",
+            "FPrime" to """{"tmdb_id":10378,"media_type":"movie","sources":[{"url":"$testUrl"},{"url":"$testUrl"}]}""",
+            "BingeBang" to """{"servers":[{"label":"Main","url":"$testUrl"}]}"""
+        )
+        for ((name, sample) in fixtures) {
+            assertEquals(name, 1, MovieResponses.parse(name, 10378, sample).tracks.size)
+        }
+        assertEquals(0, MovieResponses.parse("FPrime", 9, fixtures.getValue("FPrime")).tracks.size)
+        assertEquals(0, MovieResponses.parse("Atlantic", 10378, """{"sources":[{"url":"http://example.org/file.mp4"}]}""").tracks.size)
         file.delete()
         if (InstrumentationRegistry.getArguments().getString("live") == "yes") {
             for ((name, url) in MovieChecks.urls(10378)) {
                 val report = runCatching {
-                    val probe = MovieChecks.check(url)
-                    probe.mime?.let { render(url, it) } ?: probe.label
+                    val probe = MovieChecks.check(name, 10378, url)
+                    var result = probe.label
+                    for ((i, track) in probe.tracks.take(3).withIndex()) {
+                        val status = render(track.url, track.mime)
+                        result += " · option ${i+1} $status"
+                        if (status == "FRAME") break
+                    }
+                    result
                 }.getOrElse { it.javaClass.simpleName }
                 Log.i("MovieSmoke", "$name = $report")
             }
