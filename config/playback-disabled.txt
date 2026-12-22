@@ -1,0 +1,2 @@
+# One built-in source name per line to omit from automatic playback.
+# Manual selection remains available.
