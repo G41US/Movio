@@ -169,6 +169,9 @@ class PlayerActivity : ComponentActivity() {
     }
     private var sourceIndex by mutableIntStateOf(0)
     private var status by mutableStateOf("Loading")
+    private val playbackPolicy = PlaybackPolicy()
+    private var disabledSources = SourcePolicyFeed.current()
+    private var videoHeight by mutableIntStateOf(0)
     private val failedSources = mutableSetOf<Int>()
     private var controlsVisible by mutableStateOf(true)
     private var episodesList by mutableStateOf<List<Episode>>(emptyList())
@@ -225,7 +228,7 @@ class PlayerActivity : ComponentActivity() {
     /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
     private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
     private val year get() = title?.year ?: intent.getStringExtra("year")
-    private val firstSource get() = Sources.lead(kind, year, isAnime)
+    private val firstSource get() = order().firstOrNull()?.let { Sources.all[it].name } ?: Sources.lead(kind, year, isAnime)
     /** Anime (per Movio's helper): starts on Wave, AnimeWave's source. */
     private var isAnime = false
     /** AniList id and episode for [season]/[episode] from Movio's helper, or null when it isn't anime. */
@@ -299,6 +302,7 @@ class PlayerActivity : ComponentActivity() {
                     if (reason == Player.DISCONTINUITY_REASON_SEEK) { learnIntro(old.positionMs, new.positionMs); partyMine("seek") }
                 }
                 override fun onAudioSessionIdChanged(audioSessionId: Int) { applyNight() }
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { videoHeight = videoSize.height }
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { pickOwnSubtitle(tracks) }
             })
         }
@@ -373,8 +377,9 @@ class PlayerActivity : ComponentActivity() {
             val t = title
             // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
             if (!intent.getBooleanExtra("demo_slow", false)) lifecycleScope.launch {
+                launch { disabledSources = SourcePolicyFeed.read() }
                 isAnime = animeRef(season, episode) != null
-                start(Sources.index(firstSource), automatic = true)
+                startAutomatic()
             }
         }
         lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); pagePlayer?.setSubs(allSubs, I18n.subLang); kotlinx.coroutines.delay(2000) } }
@@ -440,7 +445,7 @@ class PlayerActivity : ComponentActivity() {
                 ) {
                     if (phase == Phase.FAILED) {
                         Message("Can't play right now", "None of the sources could play this. Check your connection or pick a source.", "Try again") {
-                            failedSources.clear(); autoTried = 0; start(Sources.fallbackOrder.first(), automatic = true)
+                            failedSources.clear(); autoTried = 0; startAutomatic()
                         }
                     } else {
                         Text(label, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, style = jakarta(),
@@ -501,6 +506,12 @@ class PlayerActivity : ComponentActivity() {
             Spacer(Modifier.height(4.dp))
             Text("If one doesn't play, try another.", color = Muted, fontSize = 12.sp, style = jakarta())
             Spacer(Modifier.height(10.dp))
+            if (BuildConfig.DEBUG && kind == Kind.MOVIE && offlineId == null && party == null) {
+                Text("Check 5 movie providers", color = Color.White, modifier = Modifier.clickable {
+                    sourcesOpen = false
+                    MovieChecks.show(this@PlayerActivity, id)
+                }.padding(vertical = 12.dp))
+            }
             // In the order Movio tries them, then any other sources you can pick.
             val shown = remember(sourceIndex) {
                 (Sources.order(kind, year, isAnime).map { Sources.index(it) } + Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }).distinct()
@@ -529,6 +540,7 @@ class PlayerActivity : ComponentActivity() {
                             Text(s.name, color = Color.White, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, style = jakarta())
                             when {
                                 i in failedSources -> Text("Didn't play this title", color = Pink.copy(alpha = .8f), fontSize = 11.sp, style = jakarta())
+                                selected && phase == Phase.NATIVE && videoHeight > 0 -> Text("Movio player · ${videoHeight}p", color = Color(0xFF5EE6A8), fontSize = 11.sp, style = jakarta())
                                 s.web -> Text("Web player", color = Muted, fontSize = 11.sp, style = jakarta())
                                 else -> Text("Movio player", color = Color(0xFF5EE6A8), fontSize = 11.sp, style = jakarta())
                             }
@@ -548,6 +560,10 @@ class PlayerActivity : ComponentActivity() {
 
     /** Play from source [index]. Automatic starts move on to the next source by themselves. */
     private fun start(index: Int, automatic: Boolean, save: Boolean = true, useCache: Boolean = true) {
+        if (party == null && offlineId == null && save && (phase == Phase.NATIVE || pagePlayer != null)) {
+            playbackPolicy.pending = PlaybackPolicy.Switch(posKey(), active.currentPosition.coerceAtLeast(0L), active.playWhenReady)
+        }
+        videoHeight = 0
         cacheAllowed = useCache
         // Only save when staying on the same episode (e.g. switching source); episode changes save before moving.
         if (save && (phase == Phase.NATIVE || pagePlayer != null)) savePosition()
@@ -674,6 +690,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** This source couldn't play: try the next one, or show its page when it was picked by hand. */
     private fun sourceFailed() {
+        playbackPolicy.failed(source.name, posKey(), SystemClock.elapsedRealtime())
         failedSources.add(sourceIndex)
         score(sourceIndex, 30_000)
         // A helper source that doesn't have this title: move on by itself, even if it's the one you picked.
@@ -681,9 +698,9 @@ class PlayerActivity : ComponentActivity() {
             Toast.makeText(this, tf("{1} doesn't have this one. Trying another source…", source.name), Toast.LENGTH_SHORT).show()
             auto = true; autoTried = 0
         }
-        if (auto && autoTried < 9) {
+        if (auto) {
             autoTried++
-            val next = order().firstOrNull { it !in failedSources }
+            val next = order().firstOrNull()
             if (next != null) { start(next, automatic = true); return }
         }
         if (source.direct || source.name in Source.HELPED) { phase = Phase.FAILED; return }
@@ -806,7 +823,15 @@ class PlayerActivity : ComponentActivity() {
     /** The sources that suit this title (servers 4 and 6 first for new films), then the backups. */
     private fun order(): List<Int> {
         val fixed = (Sources.order(kind, year, isAnime) + listOf("Mist", "Azute", "Nero", "Flixify")).map { Sources.index(it) }.distinct()
-        return fixed + fastest().filter { it !in fixed }
+        val names = (fixed + fastest()).distinct().map { Sources.all[it].name }
+        val tried = failedSources.map { Sources.all[it].name }.toSet()
+        return playbackPolicy.order(names, tried, disabledSources, SystemClock.elapsedRealtime()).map { Sources.index(it) }
+    }
+
+    private fun startAutomatic() {
+        val next = order().firstOrNull()
+        if (next == null) { phase = Phase.FAILED; return }
+        start(next, automatic = true)
     }
 
     private fun tapCentre() {
@@ -855,7 +880,11 @@ class PlayerActivity : ComponentActivity() {
         webView.visibility = View.VISIBLE; webView.isFocusable = true
         controlsVisible = true
         failedSources.remove(sourceIndex)
-        if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) pp.seekTo(p) }
+        val switched = playbackPolicy.take(posKey())
+        if (party == null && switched != null) {
+            pp.seekTo(switched.position)
+            pp.playWhenReady = switched.playing
+        } else if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) pp.seekTo(p) }
     }
 
     private fun onCandidate(s: Stream) {
@@ -971,6 +1000,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         phase = Phase.NATIVE
+        playbackPolicy.ready(source.name)
         score(sourceIndex, SystemClock.uptimeMillis() - startedAt)
         if (!counted && offlineId == null) {
             counted = true
@@ -978,12 +1008,15 @@ class PlayerActivity : ComponentActivity() {
             store.stat("play", t, t.genreIds.mapNotNull { Tmdb.GENRE_NAMES[it] })
         }
         playerView.visibility = View.VISIBLE
-        if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } }
+        val switched = playbackPolicy.take(posKey())
+        if (party == null && switched != null) {
+            exo.seekTo(if (d > 0) switched.position.coerceAtMost(d - 1) else switched.position)
+        } else if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } }
         // Subtitles in the language picked at setup (or none).
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setPreferredTextLanguage(I18n.subLang.takeIf { it != "off" } ?: "en")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, I18n.subLang == "off").build()
-        if (party == null) exo.play() else partyReady()
+        if (party == null) exo.playWhenReady = switched?.playing ?: true else partyReady()
         failedSources.remove(sourceIndex)
         // A show only remembers a source you picked yourself, so it keeps starting on Club.
         if (offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
