@@ -21,23 +21,27 @@ import java.util.concurrent.TimeUnit
 
 /** Explicit debug action. No web pages, cookies or account credentials are loaded. */
 internal object MovieChecks {
-    private val client = OkHttpClient.Builder().followRedirects(false)
-        .callTimeout(8, TimeUnit.SECONDS).build()
-    private data class Result(val label: String, val mime: String? = null)
+    private val client by lazy { OkHttpClient.Builder().followRedirects(false)
+        .callTimeout(8, TimeUnit.SECONDS).build() }
+    internal data class Result(val label: String, val mime: String? = null)
     private fun check(url: String): Result = try {
         client.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) return@use Result("HTTP " + response.code)
             val bytes = response.peekBody(512).bytes()
-            val prefix = bytes.toString(Charsets.UTF_8).trimStart()
-            when {
-                prefix.startsWith("#EXTM3U") -> Result("Test HLS", MimeTypes.APPLICATION_M3U8)
-                bytes.size >= 8 && String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" -> Result("Test MP4", MimeTypes.VIDEO_MP4)
-                prefix.startsWith("<") -> Result("Web page")
-                prefix.startsWith("{") || prefix.startsWith("[") -> Result("JSON · needs adapter")
-                else -> Result("Unknown format")
-            }
+            classify(bytes)
         }
     } catch (_: java.io.IOException) { Result("Network error") }
+
+    internal fun classify(bytes: ByteArray): Result {
+        val prefix = bytes.toString(Charsets.UTF_8).trimStart()
+        return when {
+            prefix.startsWith("#EXTM3U") -> Result("Test HLS", MimeTypes.APPLICATION_M3U8)
+            bytes.size >= 8 && String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" -> Result("Test MP4", MimeTypes.VIDEO_MP4)
+            prefix.startsWith("<") -> Result("Web page")
+            prefix.startsWith("{") || prefix.startsWith("[") -> Result("JSON · needs adapter")
+            else -> Result("Unknown format")
+        }
+    }
 
     fun show(activity: ComponentActivity, id: Int) {
         if (!BuildConfig.DEBUG || id <= 0) return

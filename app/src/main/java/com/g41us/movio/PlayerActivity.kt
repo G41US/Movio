@@ -226,7 +226,7 @@ class PlayerActivity : ComponentActivity() {
         }
     }
     /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
-    private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
+    private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources && it !in disabledSources } ?: firstSource
     private val year get() = title?.year ?: intent.getStringExtra("year")
     private val firstSource get() = order().firstOrNull()?.let { Sources.all[it].name } ?: Sources.lead(kind, year, isAnime)
     /** Anime (per Movio's helper): starts on Wave, AnimeWave's source. */
@@ -377,8 +377,9 @@ class PlayerActivity : ComponentActivity() {
             val t = title
             // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
             if (!intent.getBooleanExtra("demo_slow", false)) lifecycleScope.launch {
-                launch { disabledSources = SourcePolicyFeed.read() }
+                val refresh = launch { disabledSources = SourcePolicyFeed.read() }
                 isAnime = animeRef(season, episode) != null
+                kotlinx.coroutines.withTimeoutOrNull(250L) { refresh.join() }
                 startAutomatic()
             }
         }
@@ -701,7 +702,15 @@ class PlayerActivity : ComponentActivity() {
         if (auto) {
             autoTried++
             val next = order().firstOrNull()
-            if (next != null) { start(next, automatic = true); return }
+            if (next != null) {
+                // Warm one native fallback alongside the first retry, never the entire list.
+                if (autoTried == 1 && party == null && offlineId == null) {
+                    order().drop(1).map { Sources.all[it].name }.firstOrNull { it in Source.HELPED }
+                        ?.let { Source.warmUp(it, kind, id, season, episode) }
+                }
+                start(next, automatic = true)
+                return
+            }
         }
         if (source.direct || source.name in Source.HELPED) { phase = Phase.FAILED; return }
         showWeb(reload = false)

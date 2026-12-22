@@ -28,6 +28,14 @@ class PlaybackPolicyTest {
         p.ready("a")
         assertEquals("a", first(6))
     }
+    @Test fun distinguishMediaFromWebAndApiResponses() {
+        fun checkType(body: String) = MovieChecks.classify(body.toByteArray()).mime
+        assertEquals(androidx.media3.common.MimeTypes.APPLICATION_M3U8, checkType("#EXTM3U\n#EXT-X-VERSION:3"))
+        assertEquals("video/mp4", checkType("0000ftypisom"))
+        assertNull(checkType("<html>player</html>"))
+        assertNull(checkType("""{"source":"video.mp4"}"""))
+        assertNull(checkType(""))
+    }
     @Test fun switchIsOneShotAndEpisodeScoped() {
         val p = PlaybackPolicy()
         val s = PlaybackPolicy.Switch("ep1", 12000L, false)
