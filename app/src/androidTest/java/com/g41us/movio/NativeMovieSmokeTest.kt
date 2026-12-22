@@ -19,6 +19,27 @@ import java.util.concurrent.TimeUnit
 class NativeMovieSmokeTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
 
+    // Isolated instrumentation client for the CC test movie only. No credentials or cookies.
+    private val publicClient = okhttp3.OkHttpClient.Builder()
+        .callTimeout(18, TimeUnit.SECONDS)
+        .followSslRedirects(false)
+        .dns(object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> {
+                val ipv4 = okhttp3.Dns.SYSTEM.lookup(hostname).filter { it is java.net.Inet4Address &&
+                    !it.isAnyLocalAddress && !it.isSiteLocalAddress && !it.isLinkLocalAddress &&
+                    !it.isLoopbackAddress && !it.isMulticastAddress &&
+                    !it.hostAddress.orEmpty().matches(Regex("^(100\\\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])|198\\\\.1[89]|0)\\\\..*")) }
+                if (ipv4.isEmpty()) throw java.net.UnknownHostException()
+                return ipv4
+            }
+        })
+        .addNetworkInterceptor { chain ->
+            val url = chain.request().url
+            if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty())
+                throw java.io.IOException("Unsupported destination")
+            chain.proceed(chain.request())
+        }.build()
+
     private fun render(url: String, mime: String): String {
         val done = CountDownLatch(1)
         var result = "TIMEOUT"
@@ -28,7 +49,12 @@ class NativeMovieSmokeTest {
         inst.runOnMainSync {
             texture = SurfaceTexture(0)
             surface = Surface(texture)
-            player = ExoPlayer.Builder(inst.targetContext).build()
+            val builder = ExoPlayer.Builder(inst.targetContext)
+            if (url.startsWith("https://")) {
+                val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(publicClient)
+                builder.setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http))
+            }
+            player = builder.build()
             player.setVideoSurface(surface)
             player.volume = 0f
             player.addListener(object : Player.Listener {
@@ -81,12 +107,12 @@ class NativeMovieSmokeTest {
         if (InstrumentationRegistry.getArguments().getString("live") == "yes") {
             for ((name, url) in MovieChecks.urls(10378)) {
                 val report = runCatching {
-                    val probe = MovieChecks.check(name, 10378, url)
+                    val probe = MovieChecks.check(name, 10378, url, publicClient)
                     var result = probe.label
-                    for ((i, track) in probe.tracks.take(3).withIndex()) {
-                        val status = render(track.url, track.mime)
+                    for ((i, track) in (probe.tracks + probe.external).take(3).withIndex()) {
+                        val status = track.mime.substringAfter("/") + " " + render(track.url, track.mime)
                         result += " · option ${i+1} $status"
-                        if (status == "FRAME") break
+                        if (status.endsWith(" FRAME")) break
                     }
                     result
                 }.getOrElse { it.javaClass.simpleName }

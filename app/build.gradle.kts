@@ -66,6 +66,7 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.media3:media3-datasource-okhttp:1.8.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
     testImplementation("junit:junit:4.13.2")
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")

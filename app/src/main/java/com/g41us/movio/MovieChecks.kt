@@ -25,10 +25,11 @@ internal object MovieChecks {
     private val client by lazy { OkHttpClient.Builder().followRedirects(false)
         .callTimeout(14, TimeUnit.SECONDS).build() }
     internal data class Result(val label: String, val mime: String? = null,
-        val tracks: List<MovieResponses.Track> = emptyList())
+        val tracks: List<MovieResponses.Track> = emptyList(),
+        val external: List<MovieResponses.Track> = emptyList())
 
-    internal fun check(name: String, id: Int, url: String): Result = try {
-        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+    internal fun check(name: String, id: Int, url: String, transport: OkHttpClient = client): Result = try {
+        transport.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) return@use Result("HTTP " + response.code)
             val kind = classify(response.peekBody(512).bytes())
             if (kind.mime != null) return@use kind.copy(tracks = listOf(MovieResponses.Track("Direct", url, kind.mime)))
@@ -39,7 +40,7 @@ internal object MovieChecks {
             // No automatic requests to third-party URLs supplied by a response.
             val allowed = parsed.tracks.filter { it.url.toHttpUrlOrNull()?.host == response.request.url.host }
             val skipped = parsed.tracks.size - allowed.size
-            Result(parsed.description + if (skipped > 0) " · $skipped external" else "", tracks = allowed)
+            Result(parsed.description + if (skipped > 0) " · $skipped external" else "", tracks = allowed, external = parsed.tracks - allowed.toSet())
         }
     } catch (e: java.io.IOException) { Result(e.javaClass.simpleName) }
       catch (_: org.json.JSONException) { Result("Invalid JSON") }
