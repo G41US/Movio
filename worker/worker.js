@@ -424,7 +424,7 @@ export default {
           buffEvents(ctx).then((l) => l.find((e) => has(`${e.home} vs ${e.away}`))).then((e) => (e ? buffStreams(env, url.origin, e.url) : [])).catch(() => []),
           arena.catch(() => []),
         ]);
-        const sb = await sbStreams(has).catch(() => []);
+        const sb = await sbStreams(has, url.searchParams.has("web") && ((u) => hlsLink(env, url.origin, u, "https://sportsbite.org/"))).catch(() => []);
         // sportsbite's (1080p, English first), then buffstreams' (usually four, 720p), then arena4football's 720p.
         return json200({ ok: true, sf, streams: [...sb, ...bf, ...ar].map(({ label, url }) => ({ label, url })) });
       }
@@ -439,7 +439,7 @@ export default {
         const u = url.searchParams.get("u") || "";
         if (!u.startsWith(BUFF + "/")) return json200({ ok: false, streams: [] });
         const e = (await buffEvents(ctx).catch(() => [])).find((x) => x.url === u);
-        const [sb, bf] = await Promise.all([e ? sbStreams((t) => sameMatch(t, e.home, e.away) || bothIn(t, e.home, e.away)).catch(() => []) : [], buffStreams(env, url.origin, u)]);
+        const [sb, bf] = await Promise.all([e ? sbStreams((t) => sameMatch(t, e.home, e.away) || bothIn(t, e.home, e.away), url.searchParams.has("web") && ((x) => hlsLink(env, url.origin, x, "https://sportsbite.org/"))).catch(() => []) : [], buffStreams(env, url.origin, u)]);
         return json200({ ok: true, streams: [...sb, ...bf].map(({ label, url }) => ({ label, url })) });
       }
       // Anime: a TMDB title/episode → its AniList id and episode (what the anime players go by). {anime:false} if it isn't anime.
@@ -1106,7 +1106,7 @@ async function whole(file, h, master = null) {
  * sportsbite: its match list names each stream's player page, and that page carries the playlist (base64, no referrer
  * needed, plain 1080p pieces). Only streams marked online; English first, others labelled with their language.
  */
-async function sbStreams(has) {
+async function sbStreams(has, wrap) {  // wrap: browsers get it through this helper (sportsbite sends no CORS headers)
   const SB = "https://sportsbite.org", h = { "User-Agent": UA, Referer: SB + "/" };
   const d = await fetch(`${SB}/api/forestgump/matches`, { headers: h, signal: AbortSignal.timeout(8000) }).then((r) => r.json());
   const ev = (d.days || []).flatMap((x) => x.events || []).find((e) => has(e.title || "") || (e.teams?.home?.name && has(`${e.teams.home.name} vs ${e.teams.away?.name}`)));
@@ -1121,7 +1121,7 @@ async function sbStreams(has) {
     if (!ok) return null;
     const q = { FHD: "1080p", UHD: "4K", HD: "720p", SD: "480p" }[x.quality] || x.quality || "HD";
     const en = !x.language || /english/i.test(x.language);
-    return { label: en ? q : `${q} · ${x.language}`, url: u, en };
+    return { label: en ? q : `${q} · ${x.language}`, url: wrap ? await wrap(u) : u, en };
   }));
   return out.filter(Boolean).sort((a, b) => (b.en ? 1 : 0) - (a.en ? 1 : 0));
 }

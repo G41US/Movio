@@ -666,7 +666,7 @@ const SF = "https://wnhrkkgsedcaidvwzwfq.supabase.co/functions/v1/sf";
 /** A match's streams, best first: strmfree's (1080p, 4K, 720p) then arena4football's 720p, all in Movio's player. */
 async function pickStream(m) {
   toast(I.t("Finding streams…"));
-  const o = await fetch(m.id.startsWith("http") ? `${HELPER}/sports/streams?u=${encodeURIComponent(m.id)}` : `${HELPER}/football/streams/${m.id}?home=${encodeURIComponent(m.home)}&away=${encodeURIComponent(m.away)}`).then((r) => r.json()).catch(() => null);
+  const o = await fetch(m.id.startsWith("http") ? `${HELPER}/sports/streams?web=1&u=${encodeURIComponent(m.id)}` : `${HELPER}/football/streams/${m.id}?web=1&home=${encodeURIComponent(m.home)}&away=${encodeURIComponent(m.away)}`).then((r) => r.json()).catch(() => null);
   const name = `${m.home} vs ${m.away}`;
   // strmfree's streams come through Movio's Supabase function (strmfree blocks the helper); its video chunks are unwrapped in the player.
   const sf = o?.sf ? await fetch(`${SF}?embed=${encodeURIComponent(o.sf)}`).then((r) => r.json()).catch(() => []) : [];
