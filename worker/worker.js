@@ -424,8 +424,9 @@ export default {
           buffEvents(ctx).then((l) => l.find((e) => has(`${e.home} vs ${e.away}`))).then((e) => (e ? buffStreams(env, url.origin, e.url) : [])).catch(() => []),
           arena.catch(() => []),
         ]);
-        // buffstreams' (usually four, 720p) then arena4football's 720p.
-        return json200({ ok: true, sf, streams: [...bf, ...ar].map(({ label, url }) => ({ label, url })) });
+        const sb = await sbStreams(has).catch(() => []);
+        // sportsbite's (1080p, English first), then buffstreams' (usually four, 720p), then arena4football's 720p.
+        return json200({ ok: true, sf, streams: [...sb, ...bf, ...ar].map(({ label, url }) => ({ label, url })) });
       }
       // Other live sports (NBA, NFL, NHL, MMA, boxing, F1, college…) from buffstreams: today's games, then a game's streams.
       if (p === "/sports/list") {
@@ -437,7 +438,9 @@ export default {
       if (p === "/sports/streams") {
         const u = url.searchParams.get("u") || "";
         if (!u.startsWith(BUFF + "/")) return json200({ ok: false, streams: [] });
-        return json200({ ok: true, streams: (await buffStreams(env, url.origin, u)).map(({ label, url }) => ({ label, url })) });
+        const e = (await buffEvents(ctx).catch(() => [])).find((x) => x.url === u);
+        const [sb, bf] = await Promise.all([e ? sbStreams((t) => sameMatch(t, e.home, e.away) || bothIn(t, e.home, e.away)).catch(() => []) : [], buffStreams(env, url.origin, u)]);
+        return json200({ ok: true, streams: [...sb, ...bf].map(({ label, url }) => ({ label, url })) });
       }
       // Anime: a TMDB title/episode → its AniList id and episode (what the anime players go by). {anime:false} if it isn't anime.
       if (p.startsWith("/animemap/")) {
@@ -1097,5 +1100,29 @@ async function whole(file, h, master = null) {
     }))).filter(Boolean).length;
     return bad <= 1;
   } catch { return false; }
+}
+
+/**
+ * sportsbite: its match list names each stream's player page, and that page carries the playlist (base64, no referrer
+ * needed, plain 1080p pieces). Only streams marked online; English first, others labelled with their language.
+ */
+async function sbStreams(has) {
+  const SB = "https://sportsbite.org", h = { "User-Agent": UA, Referer: SB + "/" };
+  const d = await fetch(`${SB}/api/forestgump/matches`, { headers: h, signal: AbortSignal.timeout(8000) }).then((r) => r.json());
+  const ev = (d.days || []).flatMap((x) => x.events || []).find((e) => has(e.title || "") || (e.teams?.home?.name && has(`${e.teams.home.name} vs ${e.teams.away?.name}`)));
+  if (!ev) return [];
+  const list = (ev.streams || []).filter((x) => x.status === "online" && /^https:\/\/sportsbite\.org\//.test(x.manifest_url || "")).slice(0, 6);
+  const out = await Promise.all(list.map(async (x) => {
+    const page = await fetch(x.manifest_url, { headers: h, signal: AbortSignal.timeout(8000) }).then((r) => r.text()).catch(() => "");
+    const b = page.match(/var source = window\.atob\("([^"]+)"\)/)?.[1];
+    if (!b) return null;
+    const u = new URL(atob(b), SB).href;
+    const ok = await fetch(u, { headers: h, signal: AbortSignal.timeout(8000) }).then(async (r) => r.ok && (await r.text()).startsWith("#EXTM3U")).catch(() => false);
+    if (!ok) return null;
+    const q = { FHD: "1080p", UHD: "4K", HD: "720p", SD: "480p" }[x.quality] || x.quality || "HD";
+    const en = !x.language || /english/i.test(x.language);
+    return { label: en ? q : `${q} · ${x.language}`, url: u, en };
+  }));
+  return out.filter(Boolean).sort((a, b) => (b.en ? 1 : 0) - (a.en ? 1 : 0));
 }
 
