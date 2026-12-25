@@ -123,7 +123,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         /** Sources whose video servers only answer the site's own player: it plays on the page, under Movio's controls. */
-        val PAGE_PLAYED = setOf("Prime", "Swift", "VIP", "Joy")
+        val PAGE_PLAYED = setOf("Prime", "Swift", "VIP")
         /** [party]: a watch party's code (the player follows everyone in it); [host] if you started it. */
         fun start(context: Context, t: Title, season: Int, episode: Int, offline: String? = null, party: String? = null, host: Boolean = false) {
             Store.get(context).watched(t, season, episode)
