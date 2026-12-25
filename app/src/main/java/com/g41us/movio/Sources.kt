@@ -36,6 +36,8 @@ object Sources {
         StreamSource("Echo", "https://vidsrc.su", hidden = true),
         // Rift: embed.vidrift.net (7movies' player), caught from its page; has new films in English with clean copies.
         StreamSource("Rift", "https://embed.vidrift.net/embed"),
+        // Joy: cinejoy.pk (from tbcpl's list); its stream links only work inside its own page, so it plays there.
+        StreamSource("Joy", "https://cinejoy.pk/watch", hidden = true),
         StreamSource("Flixify", "https://vidflix.club", hidden = true),
         // New films in HD (the servers 4 and 6 of solarmoviesz.org), caught from their page into Movio's player.
         StreamSource("Prime", "https://ythd.org/embed", hidden = true),
@@ -65,7 +67,7 @@ object Sources {
     /** What plays first: new films start on Prime (HD), everything else as [first]. */
     fun lead(kind: Kind, year: String?, anime: Boolean = false) = order(kind, year, anime).first()
     /** New films: Rift (clean English copies), then Amber, Prime, Swift, VIP, Club and Main. New series: Club, then Main. Everything else: Main, then Club. */
-    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> = if (anime) listOf("Wave") + order(kind, year) + "Wave Dub" else if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Rift", "Amber", "Prime", "Swift", "VIP", "Club", "Main", "Echo", "Nova", "Goo") else listOf(first(kind, year), second(kind, year), "Echo", "Rift", "Nova", "Goo")
+    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> = if (anime) listOf("Wave") + order(kind, year) + "Wave Dub" else if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Rift", "Amber", "Prime", "Swift", "VIP", "Club", "Main", "Echo", "Joy", "Nova", "Goo") else listOf(first(kind, year), second(kind, year), "Echo", "Rift", "Joy", "Nova", "Goo")
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
     fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Prime", "Swift" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 

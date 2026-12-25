@@ -123,7 +123,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         /** Sources whose video servers only answer the site's own player: it plays on the page, under Movio's controls. */
-        val PAGE_PLAYED = setOf("Prime", "Swift", "VIP")
+        val PAGE_PLAYED = setOf("Prime", "Swift", "VIP", "Joy")
         /** [party]: a watch party's code (the player follows everyone in it); [host] if you started it. */
         fun start(context: Context, t: Title, season: Int, episode: Int, offline: String? = null, party: String? = null, host: Boolean = false) {
             Store.get(context).watched(t, season, episode)
@@ -225,7 +225,7 @@ class PlayerActivity : ComponentActivity() {
     /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
     private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
     private val year get() = title?.year ?: intent.getStringExtra("year")
-    private val firstSource get() = Sources.lead(kind, year, isAnime)
+    private val firstSource get() = intent.getStringExtra("source") ?: Sources.lead(kind, year, isAnime)
     /** Anime (per Movio's helper): starts on Wave, AnimeWave's source. */
     private var isAnime = false
     /** AniList id and episode for [season]/[episode] from Movio's helper, or null when it isn't anime. */
@@ -805,7 +805,8 @@ class PlayerActivity : ComponentActivity() {
     private fun fastest(): List<Int> = Sources.fallbackOrder.sortedBy { prefs.getLong("speed:${Sources.all[it].name}", 12_000L) }
     /** The sources that suit this title (servers 4 and 6 first for new films), then the backups. */
     private fun order(): List<Int> {
-        val fixed = (Sources.order(kind, year, isAnime) + listOf("Mist", "Azute", "Nero", "Flixify")).map { Sources.index(it) }.distinct()
+        // "source" extra: start on that source (the emulator source test uses it).
+        val fixed = (listOfNotNull(intent.getStringExtra("source")) + Sources.order(kind, year, isAnime) + listOf("Mist", "Azute", "Nero", "Flixify")).map { Sources.index(it) }.distinct()
         return fixed + fastest().filter { it !in fixed }
     }
 
