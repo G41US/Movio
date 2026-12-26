@@ -82,7 +82,13 @@ const found = ok.map(([id, s]) => out(id, s));
 // AVO TV's free Nigerian channels, played through Movio's helper (scripts/avo.json), unless the same channel already works.
 const have = new Set(found.map((x) => x.cc + norm(x.n)));
 const avo = JSON.parse(await import("node:fs/promises").then((f) => f.readFile("scripts/avo.json", "utf8")).catch(() => "[]"));
-const all = [...found, ...avo.filter((x) => !have.has(x.cc + norm(x.n)))].sort((a, b) => a.n.localeCompare(b.n));
+for (const x of avo) have.add(x.cc + norm(x.n));
+// Free channels from Saturn TV's list that iptv-org doesn't have (scripts/extra.json): kept only while they answer.
+const extra = JSON.parse(await import("node:fs/promises").then((f) => f.readFile("scripts/extra.json", "utf8")).catch(() => "[]"))
+  .filter((x) => !have.has(x.cc + norm(x.n)) && !have.has("US" + norm(x.n)));
+const extraOk = (await Promise.all(extra.map(async (x) => ((await works({ url: x.u })) ? x : null)))).filter(Boolean);
+console.log(`extra channels working: ${extraOk.length} of ${extra.length}`);
+const all = [...found, ...avo.filter((x) => !found.some((f) => f.cc + norm(f.n) === x.cc + norm(x.n))), ...extraOk].sort((a, b) => a.n.localeCompare(b.n));
 // A bad run (e.g. the checking machine's network was blocked) never replaces a much bigger list.
 const before = await import("node:fs/promises").then((f) => f.readFile("web/live/index.json", "utf8")).then((t) => JSON.parse(t).total).catch(() => 0);
 if (all.length < before * 0.7) { console.log(`only ${all.length} working (was ${before}): keeping the current lists`); process.exit(0); }
