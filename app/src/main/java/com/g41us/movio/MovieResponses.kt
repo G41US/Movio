@@ -32,7 +32,7 @@ internal object MovieResponses {
             if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return
             val path = url.encodedPath.lowercase()
             val mime = when {
-                path.endsWith(".m3u8") || type.lowercase() == "hls" -> MimeTypes.APPLICATION_M3U8
+                path.endsWith(".m3u8") || type.lowercase() in setOf("hls", "m3u8") -> MimeTypes.APPLICATION_M3U8
                 path.endsWith(".mp4") || type.lowercase() == "mp4" -> MimeTypes.VIDEO_MP4
                 else -> return
             }
@@ -40,7 +40,7 @@ internal object MovieResponses {
         }
         fun row(entry: JSONObject, label: String) {
             val url = entry.optString("url").ifBlank { entry.optString("file") }
-            add(url, entry.optString("type"), entry.optString("label").ifBlank {
+            add(url, entry.optString("type").ifBlank { entry.optString("format") }, entry.optString("label").ifBlank {
                 entry.optString("quality").ifBlank { label }
             })
         }
@@ -58,9 +58,11 @@ internal object MovieResponses {
                 rows(stream?.optJSONArray("qualities"))
                 rows(stream?.optJSONArray("sources"))
             }
-            "Atlantic", "FPrime" -> {
+            "Atlantic", "FPrime", "Dulo", "Chillflix", "Rive", "VixSrc" -> {
                 data?.let { row(it, "Main") }
                 rows(data?.optJSONArray("sources"))
+                rows(data?.optJSONArray("streams"))
+                rows(obj?.optJSONArray("data"))
                 rows(root as? JSONArray)
             }
             "BingeBang" -> rows(data?.optJSONArray("servers"))

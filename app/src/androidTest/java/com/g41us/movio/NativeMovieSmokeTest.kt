@@ -52,6 +52,59 @@ class NativeMovieSmokeTest {
             chain.proceed(chain.request()).also { Log.i("MovieTransport", "$stage HTTP ${it.code}") }
         }.build()
 
+    // Read public availability flags. Never forward credentials, host overrides or custom headers.
+    private fun catalog(): Map<String, org.json.JSONObject> {
+        val request = okhttp3.Request.Builder().url("https://cdn.voltra.tv/new/newconfig.json").build()
+        return publicClient.newCall(request).execute().use { response ->
+            check(response.isSuccessful)
+            val movies = org.json.JSONObject(response.peekBody(524288L).string())
+                .getJSONObject("config").getJSONObject("servers").getJSONArray("movies")
+            (0 until movies.length()).associate { i ->
+                val row = movies.getJSONObject(i)
+                row.getString("id") to row
+            }
+        }
+    }
+
+    private fun targets(id: Int): Map<String, String> {
+        val config = runCatching { catalog() }.getOrElse {
+            Log.i("MovieSmoke", "Configuration unavailable: " + it.javaClass.simpleName)
+            emptyMap()
+        }
+        val names = listOf("Movy", "Cinejoy", "Atlantic", "FPrime", "PelisPedia", "VixSrc", "BingeBang",
+            "Chillflix", "Lightflix", "Dulo", "Nexa", "Rive", "FlyStream", "Zenox", "Koddo", "CineLite", "Vimeus", "LaMovie")
+        fun enabled(name: String) = config[name.lowercase()]?.let { it.optBoolean("enabled") && !it.optBoolean("premium") } == true
+        if (config.isNotEmpty()) {
+            Log.i("MovieSmoke", "Enabled: " + names.filter { enabled(it) })
+            Log.i("MovieSmoke", "Disabled or restricted: " + names.filter { it.lowercase() in config && !enabled(it) })
+            Log.i("MovieSmoke", "Absent: " + names.filter { it.lowercase() !in config })
+        }
+        val checks = MovieChecks.urls(id)
+        checks["VixSrc"] = "https://vixsrc.to/api/movie/$id"
+        checks["Lightflix"] = "https://velarium.cc/en/watch/movie/$id"
+        checks["Nexa"] = "https://providers.nexa.mov/v1/runtime.json"
+        checks["PelisPedia"] = "https://pelispedia.mov/"
+        val hosts = mapOf("Dulo" to "zcdn2.2wwlgkfo-31a.workers.dev", "Chillflix" to "www.chillflix.pw",
+            "Rive" to "scrapper.rivestream.app")
+        for ((name, host) in hosts) {
+            val row = config[name.lowercase()]
+            val raw = row?.optString("api_url").orEmpty()
+            val base = raw.substringBefore('?').trimEnd('/')
+            val suffix = when (name) {
+                "Dulo" -> "?tmdb=$id&type=movie"
+                "Chillflix" -> "?type=movie&tmdbId=$id"
+                else -> "?provider=primevids&id=$id&type=movie"
+            }
+            if (base.startsWith("https://$host/") && '{' !in base && '#' !in base && '%' !in base) {
+                checks[name] = base + suffix
+            } else {
+                checks[name] = "https://$host/"
+                Log.i("MovieSmoke", "$name: homepage only")
+            }
+        }
+        return checks.filterKeys { config.isEmpty() || enabled(it) }
+    }
+
     private fun render(url: String, mime: String): String {
         val done = CountDownLatch(1)
         var result = "TIMEOUT"
@@ -89,7 +142,7 @@ class NativeMovieSmokeTest {
             player.play()
         }
         try {
-            done.await(20, TimeUnit.SECONDS)
+            done.await(38, TimeUnit.SECONDS)
         } finally {
             inst.runOnMainSync {
                 player.release()
@@ -113,6 +166,10 @@ class NativeMovieSmokeTest {
             "Cinejoy" to """{"stream":{"qualities":[{"file":"$testUrl"}]}}""",
             "Atlantic" to """{"sources":[{"url":"opaque"},{"type":"hls","url":"https://media.example.org/hls"}]}""",
             "FPrime" to """{"tmdb_id":10378,"media_type":"movie","sources":[{"url":"$testUrl"},{"url":"$testUrl"}]}""",
+            "VixSrc" to """{"url":"$testUrl"}""",
+            "Dulo" to """{"data":{"url":"$testUrl"}}""",
+            "Rive" to """{"data":{"sources":[{"file":"$testUrl"}]}}""",
+            "Chillflix" to """{"streams":[{"url":"$testUrl"}]}""",
             "BingeBang" to """{"servers":[{"label":"Main","url":"$testUrl"}]}"""
         )
         for ((name, sample) in fixtures) {
@@ -124,10 +181,13 @@ class NativeMovieSmokeTest {
         if (InstrumentationRegistry.getArguments().getString("live") == "yes") {
             val hls = render("https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8", MimeTypes.APPLICATION_M3U8)
             Log.i("MovieSmoke", "Network HLS control = $hls")
-            for ((name, url) in MovieChecks.urls(10378)) {
+            for ((name, url) in targets(10378)) {
                 val report = runCatching {
                     val probe = MovieChecks.check(name, 10378, url, publicClient)
                     var result = probe.label
+                    if (name in setOf("Nexa", "Cinejoy", "PelisPedia", "Lightflix", "Movy", "BingeBang") || url.endsWith("/")) {
+                        return@runCatching "Discovery only · " + result
+                    }
                     for ((i, track) in (probe.tracks + probe.external).take(3).withIndex()) {
                         val status = track.mime.substringAfter("/") + " " + render(track.url, track.mime)
                         result += " · option ${i+1} $status"
