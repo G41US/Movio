@@ -19,6 +19,13 @@ import java.util.concurrent.TimeUnit
 class NativeMovieSmokeTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
 
+    private fun isPublicRange(bytes: ByteArray): Boolean {
+        if (bytes.size != 4) return false
+        val a = bytes[0].toInt() and 255
+        val b = bytes[1].toInt() and 255
+        return a in 1..223 && !(a == 100 && b in 64..127) && !(a == 198 && b in 18..19)
+    }
+
     // Isolated instrumentation client for the CC test movie only. No credentials or cookies.
     private val publicClient = okhttp3.OkHttpClient.Builder()
         .callTimeout(18, TimeUnit.SECONDS)
@@ -28,7 +35,7 @@ class NativeMovieSmokeTest {
                 val ipv4 = okhttp3.Dns.SYSTEM.lookup(hostname).filter { it is java.net.Inet4Address &&
                     !it.isAnyLocalAddress && !it.isSiteLocalAddress && !it.isLinkLocalAddress &&
                     !it.isLoopbackAddress && !it.isMulticastAddress &&
-                    !it.hostAddress.orEmpty().matches(Regex("^(100\\\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])|198\\\\.1[89]|0)\\\\..*")) }
+                    isPublicRange(it.address) }
                 if (ipv4.isEmpty()) throw java.net.UnknownHostException()
                 return ipv4
             }
@@ -37,7 +44,12 @@ class NativeMovieSmokeTest {
             val url = chain.request().url
             if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty())
                 throw java.io.IOException("Unsupported destination")
-            chain.proceed(chain.request())
+            val stage = when (url.encodedPath.substringAfterLast('.').lowercase()) {
+                "m3u8" -> "playlist"
+                "m4s", "ts", "aac", "mp4" -> "media"
+                else -> "request"
+            }
+            chain.proceed(chain.request()).also { Log.i("MovieTransport", "$stage HTTP ${it.code}") }
         }.build()
 
     private fun render(url: String, mime: String): String {
@@ -63,7 +75,12 @@ class NativeMovieSmokeTest {
                     done.countDown()
                 }
                 override fun onPlayerError(error: PlaybackException) {
-                    result = error.errorCodeName
+                    val causes = generateSequence<Throwable>(error) { it.cause }.take(6)
+                        .joinToString("/") { cause ->
+                            if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                                "HTTP " + cause.responseCode else cause.javaClass.simpleName
+                        }
+                    result = error.errorCodeName + " " + causes
                     done.countDown()
                 }
             })
@@ -105,6 +122,8 @@ class NativeMovieSmokeTest {
         assertEquals(0, MovieResponses.parse("Atlantic", 10378, """{"sources":[{"url":"http://example.org/file.mp4"}]}""").tracks.size)
         file.delete()
         if (InstrumentationRegistry.getArguments().getString("live") == "yes") {
+            val hls = render("https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8", MimeTypes.APPLICATION_M3U8)
+            Log.i("MovieSmoke", "Network HLS control = $hls")
             for ((name, url) in MovieChecks.urls(10378)) {
                 val report = runCatching {
                     val probe = MovieChecks.check(name, 10378, url, publicClient)
