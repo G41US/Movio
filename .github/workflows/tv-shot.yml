@@ -119,7 +119,7 @@ jobs:
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; sleep 4; adb exec-out screencap -p > shots/22a.png
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; sleep 4; adb exec-out screencap -p > shots/22b.png
             # Live player keys: arrows show the seek bar, left/right seek, CH changes channel.
-            adb shell run-as com.g41us.movio am start -n com.g41us.movio/.LivePlayerActivity --esa test_urls "https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8,https://moctobpltc-i.akamaihd.net/hls/live/571329/eight/playlist.m3u8"
+            adb shell am start -n com.g41us.movio/.LivePlayerActivity --esa test_urls "https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8,https://moctobpltc-i.akamaihd.net/hls/live/571329/eight/playlist.m3u8"
             sleep 20; adb exec-out screencap -p > shots/k1_playing.png
             adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb exec-out screencap -p > shots/k2_down_bar.png
             for i in 1 2 3; do adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.5; done; sleep 2; adb exec-out screencap -p > shots/k3_back30.png
