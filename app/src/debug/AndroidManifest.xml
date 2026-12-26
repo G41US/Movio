@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: lets the emulator screenshot test open the live player directly. -->
+<!-- Debug builds only: lets the emulator checks open the players directly. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <activity android:name=".PlayerActivity" android:exported="true" tools:replace="android:exported" />
         <activity android:name=".LivePlayerActivity" android:exported="true" tools:replace="android:exported" />
     </application>
 </manifest>
