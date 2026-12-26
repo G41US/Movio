@@ -544,7 +544,8 @@ class LivePlayerActivity : ComponentActivity() {
         }
         i = intent.getIntExtra("i", 0).coerceIn(0, list.lastIndex)
         // Live: keep a 20–60s cushion and wait for 8s after a stall, so a slow patch doesn't play-stop-play every few seconds.
-        exo = ExoPlayer.Builder(this).setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+        // Decoder fallback: if the TV's main video decoder chokes on a stream, use its next one instead of stuttering.
+        exo = ExoPlayer.Builder(this, androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(20_000, 60_000, 2_500, 8_000).build()).build()
         view = PlayerView(this).apply { useController = false; player = exo; setBackgroundColor(android.graphics.Color.BLACK); keepScreenOn = true }
         exo.addListener(object : Player.Listener {
@@ -619,7 +620,9 @@ class LivePlayerActivity : ComponentActivity() {
             exo.setMediaSource(HlsMediaSource.Factory(UnwrapDataSource.Factory(ds))
                 // Ride out short network drops (a live chunk gets several tries before it counts as an error).
                 .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)).createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8)
-                    .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20_000).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()).build()))
+                    // No fixed 20s offset: many match streams keep only ~12s, and sitting past their start made the player
+                    // fall out of the stream and jump back in (the lag-and-skip on TVs). The stream's own offset fits it.
+                    .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()).build()))
             exo.prepare(); exo.playWhenReady = true
             delay(20_000)
             if (t == token && state == "tuning") failed()
@@ -634,12 +637,12 @@ class LivePlayerActivity : ComponentActivity() {
     private fun step(d: Int) { i = (i + d + list.size) % list.size; tune() }
     private fun poke() { lastTouch = System.currentTimeMillis(); controls = true }
 
-    /** 10s back or forward inside the stream's rewind window; forward never passes live (near the edge it jumps to live). */
+    /** 10s back or forward inside what the stream keeps; forward never passes live. */
     private fun seekBy(ms: Long) {
         val dur = exo.duration
         if (dur == androidx.media3.common.C.TIME_UNSET || dur <= 0) return
-        val to = (exo.currentPosition + ms).coerceIn(0, dur)
-        if (to >= dur - 3_000) exo.seekToDefaultPosition() else exo.seekTo(to)
+        // Many match streams keep only ~12s, so steps stay inside it: back to its start, forward up to a second before live.
+        exo.seekTo((exo.currentPosition + ms).coerceIn(0, (dur - 1_000).coerceAtLeast(0)))
     }
 
     // TV remote, like the film player: the channel (CH) buttons change channel; the arrows and OK show the bar, and
