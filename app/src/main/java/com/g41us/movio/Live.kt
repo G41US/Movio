@@ -528,6 +528,7 @@ class LivePlayerActivity : ComponentActivity() {
     private var fav by mutableStateOf(false)
     private var token = 0
     private var lastTouch = 0L
+    private var tv = false
     private val list get() = Live.queue
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -564,6 +565,7 @@ class LivePlayerActivity : ComponentActivity() {
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         val tvDevice = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+        tv = tvDevice
         overlay.setContent { CompositionLocalProvider(LocalTv provides tvDevice) { Overlay() } }
         tune()
         lifecycleScope.launch { while (true) { delay(1000); if (controls && state == "playing" && System.currentTimeMillis() - lastTouch > 4000) controls = false } }
@@ -630,11 +632,38 @@ class LivePlayerActivity : ComponentActivity() {
     private fun step(d: Int) { i = (i + d + list.size) % list.size; tune() }
     private fun poke() { lastTouch = System.currentTimeMillis(); controls = true }
 
+    /** 10s back or forward inside the stream's rewind window; forward never passes live (near the edge it jumps to live). */
+    private fun seekBy(ms: Long) {
+        val dur = exo.duration
+        if (dur == androidx.media3.common.C.TIME_UNSET || dur <= 0) return
+        val to = (exo.currentPosition + ms).coerceIn(0, dur)
+        if (to >= dur - 3_000) exo.seekToDefaultPosition() else exo.seekTo(to)
+    }
+
+    // TV remote, like the film player: the channel (CH) buttons change channel; the arrows and OK show the bar, and
+    // left/right seek. Read before the on-screen buttons see the arrows, so focus never steals them.
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (!tv) return super.dispatchKeyEvent(e)
+        val down = e.action == KeyEvent.ACTION_DOWN
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP -> { if (down) step(-1); return true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { if (down) step(1); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) { seekBy(-10_000); poke() }; return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) { seekBy(10_000); poke() }; return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) poke(); return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (down && e.repeatCount == 0) { if (controls) exo.playWhenReady = !exo.playWhenReady; poke() }
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (down) { exo.playWhenReady = !exo.playWhenReady; poke() }; return true }
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { step(-1); return true }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { step(1); return true }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!controls) { poke(); return true }
+            KeyEvent.KEYCODE_CHANNEL_UP -> { step(-1); return true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { step(1); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { exo.playWhenReady = !exo.playWhenReady; poke(); return true }
         }
         poke()
@@ -682,13 +711,35 @@ class LivePlayerActivity : ComponentActivity() {
                             .padding(horizontal = 20.dp, vertical = 22.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        GhostButton("Previous", R.drawable.ic_back) { step(-1) }
-                        GlassIcon(if (exo.playWhenReady) R.drawable.ic_pause else R.drawable.ic_play_fill, size = 54.dp) { exo.playWhenReady = !exo.playWhenReady; poke() }
-                        GhostButton("Next", R.drawable.ic_next) { step(1) }
+                        if (tv) SeekBar() else {
+                            GhostButton("Previous", R.drawable.ic_back) { step(-1) }
+                            GlassIcon(if (exo.playWhenReady) R.drawable.ic_pause else R.drawable.ic_play_fill, size = 54.dp) { exo.playWhenReady = !exo.playWhenReady; poke() }
+                            GhostButton("Next", R.drawable.ic_next) { step(1) }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /** TV: play state, the stream's rewind window with where you are in it, and "LIVE" or how far behind it you are. */
+    @Composable
+    private fun RowScope.SeekBar() {
+        var pos by remember { mutableLongStateOf(0L) }
+        var dur by remember { mutableLongStateOf(0L) }
+        var playing by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) { while (true) { pos = exo.currentPosition; dur = exo.duration.coerceAtLeast(0); playing = exo.playWhenReady; delay(250) } }
+        val behind = (dur - pos).coerceAtLeast(0)
+        val live = dur <= 0 || behind < 5_000
+        Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play_fill), null, tint = Color.White, modifier = Modifier.size(30.dp))
+        Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = .25f))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 1f).background(Violet))
+        }
+        androidx.compose.material3.Text(
+            if (live) "LIVE" else "−%d:%02d".format(behind / 60_000, behind / 1000 % 60),
+            color = if (live) Color(0xFFFF5A5F) else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = jakarta(),
+            modifier = Modifier.widthIn(min = 64.dp),
+        )
     }
 }
 

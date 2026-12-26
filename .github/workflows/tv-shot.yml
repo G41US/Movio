@@ -118,6 +118,13 @@ jobs:
             adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb exec-out screencap -p > shots/21_live.png
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; sleep 4; adb exec-out screencap -p > shots/22a.png
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; sleep 4; adb exec-out screencap -p > shots/22b.png
+            # Live player keys: arrows show the seek bar, left/right seek, CH changes channel.
+            sleep 12; adb exec-out screencap -p > shots/k1_playing.png
+            adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb exec-out screencap -p > shots/k2_down_bar.png
+            for i in 1 2 3; do adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.5; done; sleep 2; adb exec-out screencap -p > shots/k3_back30.png
+            for i in 1 2 3 4 5; do adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 0.5; done; sleep 2; adb exec-out screencap -p > shots/k4_forward_live.png
+            adb shell input keyevent KEYCODE_CHANNEL_UP; sleep 8; adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb exec-out screencap -p > shots/k5_ch_up.png
+            adb shell input keyevent KEYCODE_BACK; sleep 2
             adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; sleep 4; adb exec-out screencap -p > shots/23_match.png
             adb logcat -d | grep -iE "movio|AndroidRuntime" | tail -150 > shots/log.txt || true
       - uses: actions/upload-artifact@v4
