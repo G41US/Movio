@@ -533,6 +533,8 @@ class LivePlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // "test_urls": play these streams as channels (the emulator screenshot test uses it).
+        intent.getStringArrayExtra("test_urls")?.let { u -> Live.queue = u.mapIndexed { n, x -> Channel("t$n", "Test channel ${n + 1}", null, x, emptyList(), null, null) } }
         if (list.isEmpty()) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
