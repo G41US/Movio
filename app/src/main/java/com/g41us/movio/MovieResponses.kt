@@ -40,6 +40,10 @@ internal object MovieResponses {
         }
         fun row(entry: JSONObject, label: String) {
             val url = entry.optString("url").ifBlank { entry.optString("file") }
+            if (name == "VixSrc" || name == "Rive") {
+                // src may point at an HTML embed. Require an explicit media extension.
+                add(entry.optString("src"), "", label)
+            }
             add(url, entry.optString("type").ifBlank { entry.optString("format") }, entry.optString("label").ifBlank {
                 entry.optString("quality").ifBlank { label }
             })
@@ -59,6 +63,7 @@ internal object MovieResponses {
                 rows(stream?.optJSONArray("sources"))
             }
             "Atlantic", "FPrime", "Dulo", "Chillflix", "Rive", "VixSrc" -> {
+                if (name == "Rive") add(obj?.optString("data").orEmpty(), "", "Main")
                 data?.let { row(it, "Main") }
                 rows(data?.optJSONArray("sources"))
                 rows(data?.optJSONArray("streams"))
@@ -68,6 +73,23 @@ internal object MovieResponses {
             "BingeBang" -> rows(data?.optJSONArray("servers"))
         }
         val unique = tracks.distinctBy { it.url }
+        if (unique.isEmpty() && (name == "VixSrc" || name == "Rive")) {
+            val field = if (name == "VixSrc") "src" else "data"
+            val value = obj?.opt(field)
+            val kind = when (value) {
+                is String -> when {
+                    value.isBlank() -> "empty"
+                    value.contains("/embed/") -> "embed URL"
+                    value.toHttpUrlOrNull() != null -> "non-media URL"
+                    value.startsWith("<") -> "markup"
+                    else -> "opaque text"
+                }
+                is JSONArray -> "list of " + value.length()
+                is JSONObject -> "object without recognized media"
+                else -> "missing or null"
+            }
+            return Parsed("JSON $field · $kind")
+        }
         return Parsed(if (unique.isEmpty()) "JSON without plain media" else "Media options: " + unique.size, unique)
     }
 }

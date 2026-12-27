@@ -205,6 +205,11 @@ class NativeMovieSmokeTest {
         }
         assertEquals(0, MovieResponses.parse("FPrime", 9, fixtures.getValue("FPrime")).tracks.size)
         assertEquals(0, MovieResponses.parse("Atlantic", 10378, """{"sources":[{"url":"http://example.org/file.mp4"}]}""").tracks.size)
+        assertEquals("JSON src · embed URL", MovieResponses.parse("VixSrc", 10378,
+            """{"src":"https://example.org/embed/10378"}""").description)
+        assertEquals(1, MovieResponses.parse("VixSrc", 10378, """{"src":"$testUrl"}""").tracks.size)
+        assertEquals(1, MovieResponses.parse("Rive", 10378, """{"data":"$testUrl"}""").tracks.size)
+        assertEquals(0, MovieResponses.parse("Rive", 10378, """{"data":"opaque"}""").tracks.size)
         file.delete()
         if (InstrumentationRegistry.getArguments().getString("live") == "yes") {
             val hls = render("https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8", MimeTypes.APPLICATION_M3U8)
