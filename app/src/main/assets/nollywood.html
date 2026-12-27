@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:black;color:white;font:16px sans-serif;text-align:center}
+#player{position:fixed;inset:0;width:100%;height:100%;border:0}
+main{position:absolute;top:50%;width:100%;transform:translateY(-50%)}
+a,button{display:inline-block;border:none;font:inherit;color:white;background:#262632;padding:12px;margin:6px;border-radius:9px;text-decoration:none}
+.selected{background:#6345c4;outline:2px solid white}
+</style></head><body>
+<main id="status">Loading YouTube…</main>
+<div id="player"></div>
+<script>
+const id = '__VIDEO__', key = 'film-' + id, panel = document.getElementById('status');
+let player, ready = false, failed = false, choice = 0;
+function saved() {
+  try { return Math.max(0, parseInt(localStorage.getItem(key),10) || 0); }
+  catch (_) { return 0; }
+}
+function save(ended) {
+  if (!ready) return;
+  const t = Math.floor(player.getCurrentTime()), duration = player.getDuration();
+  try {
+    if (ended || (duration > 0 && t >= duration - 30)) localStorage.removeItem(key);
+    else if (t > 5) localStorage.setItem(key,t);
+  } catch (_) {}
+}
+function fail(code) {
+  if (failed) return;
+  ready = false;
+  failed = true;
+  if (player && player.destroy) player.destroy();
+  panel.hidden = false;
+  panel.innerHTML = '<p></p><button class="selected" onclick="location.href=\'movio-retry://film\'">Retry</button>' +
+    '<a href="https://www.youtube.com/watch?v=' + id + '">Open YouTube</a>';
+  panel.firstChild.textContent = [101,150].includes(code) ?
+    'This channel only allows playback on YouTube.' : 'YouTube could not play this movie. Check your connection or try another title.';
+}
+setTimeout(() => { if (!ready) fail(0); }, 20000);
+function onYouTubeIframeAPIReady() {
+  if (failed) return;
+  player = new YT.Player('player', {
+    videoId:id, width:'100%', height:'100%',
+    playerVars:{origin:location.origin,controls:1,playsinline:1,fs:0,autoplay:1,start:saved()},
+    events:{
+      onReady: () => { ready = true; panel.hidden = true; },
+      onError: e => fail(e.data),
+      onStateChange: e => { if (e.data === 0 || e.data === 2) save(e.data === 0); }
+    }
+  });
+}
+setInterval(() => { if (ready && player.getPlayerState() === 1) save(false); }, 5000);
+function remote(action) {
+  if (failed) {
+    const buttons = panel.querySelectorAll('button,a');
+    if (action === 'toggle') return choice ? 'external' : 'retry';
+    if (action === 'forward' || action === 'back') {
+      choice = action === 'forward' ? 1 : 0;
+      buttons.forEach((b,i) => b.className = i === choice ? 'selected' : '');
+    }
+    return;
+  }
+  if (!ready) return;
+  if (action === 'toggle') action = player.getPlayerState() === 1 ? 'pause' : 'play';
+  if (action === 'pause') { save(false); player.pauseVideo(); }
+  if (action === 'play') player.playVideo();
+  if (action === 'back' || action === 'forward')
+    player.seekTo(Math.max(0, player.getCurrentTime() + (action === 'forward' ? 10 : -10)), true);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) remote('pause'); });
+</script>
+<script src="https://www.youtube.com/iframe_api" onerror="fail(0)"></script>
+</body></html>

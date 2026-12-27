@@ -169,6 +169,7 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
                         items(if (kind == Kind.MOVIE) Tmdb.movieGenres else Tmdb.tvGenres) { g -> Chip(g.name, genre == g) { genre = g } }
                     }
                 }
+                if (kind != Kind.TV && genre == null) item(key = "nollywood") { Column { NollywoodRow(nollywoodFilms) } }
                 if (kind == null && store.continueWatching.isNotEmpty()) item(key = "continue") {
                     // The first thing you'd continue is found ahead of time, so it starts at once.
                     LaunchedEffect(store.continueWatching.first().title.key) {
@@ -326,6 +327,7 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
         if (submitted.length < 2 && !filtering) emptyList() else Tmdb.find(submitted, Tmdb.CATS.find { it.id == cat }, year.ifEmpty { null })
     }
 
+    val films = remember(submitted, filtering) { if (filtering) emptyList() else findNollywood(submitted) }
     val tv2 = rememberLazyGridState()
     val tvBar = LocalTopBar.current
     LazyVerticalGrid(
@@ -388,6 +390,9 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
                 }
             }
         }
+        if (films.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.bleed(Gutter, GutterEnd)) { NollywoodRow(films) }
+        }
         when (val s = state) {
             Load.Loading -> if (submitted.length >= 2 || filtering) items(9) { Box(Modifier.aspectRatio(2f / 3f).shimmer()) }
             is Load.Failed -> item(span = { GridItemSpan(maxLineSpan) }) { Failed(retry) }
@@ -395,6 +400,7 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
                 submitted.length < 2 && !filtering -> item(span = { GridItemSpan(maxLineSpan) }) {
                     if (store.searches.isEmpty()) Message("Find something to watch", "Movies, shows and people.")
                 }
+                s.value.isEmpty() && films.isNotEmpty() -> Unit
                 s.value.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                     Message("No results", if (filtering) "Try another year or category." else "Try a different title.")
                 }
@@ -1123,4 +1129,30 @@ internal fun Modifier.bleed(start: Dp, end: Dp) = layout { m, c ->
     val s = start.roundToPx(); val extra = s + end.roundToPx()
     val p = m.measure(c.copy(minWidth = c.minWidth + extra, maxWidth = c.maxWidth + extra))
     layout(c.maxWidth, p.height) { p.place(-s, 0) }
+}
+
+@Composable
+private fun NollywoodRow(films: List<YoutubeFilm>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val wide = LocalWide.current
+    val shape = RoundedCornerShape(12.dp)
+    SectionTitle("Nollywood on YouTube")
+    LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd, top = 10.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(films, key = { it.id }) { film ->
+            Column(Modifier.width(if (wide) 244.dp else 206.dp).focusGlow(shape).clip(shape)
+                .background(Glass).clickable {
+                    context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java)
+                        .putExtra("video", film.id))
+                }) {
+                AsyncImage(model = "https://i.ytimg.com/vi/${film.id}/hqdefault.jpg", contentDescription = null,
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                androidx.compose.material3.Text(film.title, Modifier.padding(start = 10.dp, top = 8.dp, end = 10.dp),
+                    fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), fontSize = 15.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                androidx.compose.material3.Text(film.channel, Modifier.padding(start = 10.dp, bottom = 9.dp),
+                    color = Soft, style = jakarta(), fontSize = 12.sp, maxLines = 1)
+            }
+        }
+    }
 }
