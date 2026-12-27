@@ -224,6 +224,7 @@ class PlayerActivity : ComponentActivity() {
     }
     /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
     private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
+    private val firstSource get() = intent.getStringExtra("source") ?: Sources.lead(kind, year, isAnime)
     private val year get() = title?.year ?: intent.getStringExtra("year")
 
     /** Anime (per Movio's helper): starts on Wave, AnimeWave's source. */
@@ -274,7 +275,7 @@ class PlayerActivity : ComponentActivity() {
         offlineId = intent.getStringExtra("offline")
         subSizeState = store.subSize; subStyleState = store.subStyle; subColorState = store.subColor; art = intent.getStringExtra("art")
         if (kind == Kind.TV) lifecycleScope.launch { loadEpisodeInfo() }
-        loadRuntime()
+        if (!intent.getBooleanExtra("demo", false)) loadRuntime()
 
         plan = PlaybackSettings.cached(this)
         cap = prefs.getInt("maxVideoHeight", 0)
@@ -342,8 +343,7 @@ class PlayerActivity : ComponentActivity() {
         val off = offlineId
         if (intent.getBooleanExtra("demo", false)) { demo = true; phase = Phase.NATIVE; playerView.visibility = View.VISIBLE } else
         if (off != null) playOffline(off) else {
-            val t = title
-            // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
+            // Give a fresh source order a short head start. A slow refresh can still help retries.
             if (!intent.getBooleanExtra("demo_slow", false)) lifecycleScope.launch {
                 val generation = attempt
                 val refresh = launch { plan = PlaybackSettings.refresh(applicationContext) }
@@ -496,8 +496,10 @@ class PlayerActivity : ComponentActivity() {
                 candidates.filter { it.url != trying?.url && it.url !in rejected } else emptyList()
             Spacer(Modifier.height(10.dp))
             // In the order Movio tries them, then any other sources you can pick.
-            val shown = remember(sourceIndex) {
-                (Sources.order(kind, year, isAnime).map { Sources.index(it) } + Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }).distinct()
+            val shown = remember(sourceIndex, plan, season, episode) {
+                val listed = Sources.order(kind, year, isAnime).map { Sources.index(it) } +
+                    Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }
+                (order().filter { it in listed } + listed).distinct()
             }
             val at = shown.indexOf(sourceIndex).coerceAtLeast(0)
             val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at + mirrors.size - 2).coerceAtLeast(0))
@@ -520,7 +522,7 @@ class PlayerActivity : ComponentActivity() {
                             .playerGlow(RoundedCornerShape(12.dp), grow = false).clip(RoundedCornerShape(12.dp))
                             .background(if (selected) Violet.copy(alpha = .28f) else Color.Transparent)
                             .border(1.dp, if (selected) Violet.copy(alpha = .6f) else Color.Transparent, RoundedCornerShape(12.dp))
-                            .clickable { choose(i) }
+                            .clickable { chooseSource(i) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -546,7 +548,6 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- Sources ----------
 
-    /** Play from source [index]. Automatic starts move on to the next source by themselves. */
     private fun createPlayer(): ExoPlayer {
         // Our audio tap (for lining up subtitles) goes first in the audio chain.
         val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
@@ -600,7 +601,9 @@ class PlayerActivity : ComponentActivity() {
         switching = null
     }
 
-    private fun choose(index: Int, mirror: Stream? = null) {
+    internal fun chooseSource(index: Int) = choose(index, null)
+
+    private fun choose(index: Int, mirror: Stream?) {
         sourcesOpen = false
         cancelStandby()
         if (phase == Phase.NATIVE && index == sourceIndex && mirror == null) return
@@ -785,6 +788,7 @@ class PlayerActivity : ComponentActivity() {
             fromCache = true
             if (subtitleTracks.isEmpty()) subtitleTracks = subs
             status = "Resuming"
+            candidates.add(st)
             trying = st
             play(st)
             return
@@ -1153,10 +1157,8 @@ class PlayerActivity : ComponentActivity() {
         activateMedia(s, media)
         exo.setMediaSource(media.source)
         exo.prepare()
-        if (resumePoint == null) {
-        if (!resumeApplied && party == null) { resumeApplied = true; store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } } }
-        }
-        if (phase == Phase.FINDING && (source.direct || source.name in Source.HELPED)) {
+        if (resumePoint == null && !resumeApplied && party == null) { resumeApplied = true; store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } } }
+        if (phase == Phase.FINDING && (fromCache || source.direct || source.name in Source.HELPED)) {
             val request = attempt
             main.postDelayed({
                 if (request == attempt && phase == Phase.FINDING && trying === s) onStreamFailed()
@@ -1174,7 +1176,7 @@ class PlayerActivity : ComponentActivity() {
         val s = trying ?: return
         if (phase == Phase.NATIVE) return
         // Still in cinemas: say so once it starts, so a cinema-filmed copy isn't a surprise.
-        if (kind == Kind.MOVIE && !cinemaTold && offlineId == null) {
+        if (!demo && kind == Kind.MOVIE && !cinemaTold && offlineId == null) {
             cinemaTold = true
             lifecycleScope.launch { Tmdb.cinema(id)?.let { Toast.makeText(this@PlayerActivity, cinemaNote(it), Toast.LENGTH_LONG).show() } }
         }
@@ -1197,7 +1199,7 @@ class PlayerActivity : ComponentActivity() {
         }
         phase = Phase.NATIVE
         score(sourceIndex, SystemClock.uptimeMillis() - startedAt)
-        if (!counted && offlineId == null) {
+        if (!demo && !counted && offlineId == null) {
             counted = true
             val t = title ?: Title(id, kind, name, "", null, null, null, 0.0)
             store.stat("play", t, t.genreIds.mapNotNull { Tmdb.GENRE_NAMES[it] })
@@ -1218,10 +1220,9 @@ class PlayerActivity : ComponentActivity() {
         rememberSource()
         PlaybackSettings.health.success(source.name)
         reconnects = 0
-        // A show only remembers a source you picked yourself, so it keeps starting on Club.
-        if (offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
-        if (offlineId == null) saveLink(s)
-        reconnects = 0
+        // Keep manual show-wide preferences separate from per-episode playback history.
+        if (!demo && offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
+        if (!demo && offlineId == null) saveLink(s)
         // Subtitles that arrived while the stream was still starting (slow finders like Amber) weren't in it: reload in place.
         if (offlineId == null && subtitleTracks.any { it.url !in loadedSubs }) main.postDelayed({
             if (phase == Phase.NATIVE && trying == s) { val pos = exo.currentPosition; val was = exo.playWhenReady; play(s); exo.seekTo(pos); exo.playWhenReady = was }
