@@ -1,0 +1,4 @@
+# Movio playback v1
+# One existing name per line, preferred first. Prefix with - to exclude from automatic playback.
+# The last working source takes priority unless disabled or cooling down.
+# An empty list preserves the app's built-in order. Manual choices remain available.
