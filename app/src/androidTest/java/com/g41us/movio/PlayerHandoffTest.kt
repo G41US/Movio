@@ -14,6 +14,14 @@ import org.junit.Test
 import java.io.File
 
 class PlayerHandoffTest {
+    @Test fun filtersDuplicateAndUnsafeAlternatives() {
+        val p = Playable("https://example.org/one", emptyList(), mapOf("Authorization" to "test"))
+        val data = org.json.JSONObject("""{"alternatives":["https://example.org/one",
+            "http://example.org/two","file:///ignore","https://user:pw@example.org/test",
+            {"url":"https://example.org/three"},"https://example.org/three"]}""")
+        assertEquals(listOf(MediaOption("https://example.org/three")), p.withAlternatives(data).alternatives)
+    }
+
     @Test fun preservePlaybackOnFailureAndSwitchOnSuccess() = runBlocking {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
