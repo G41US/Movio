@@ -169,7 +169,6 @@ fun FeedScreen(kind: Kind?, store: Store, onOpen: (Title) -> Unit, onPlay: (Titl
                         items(if (kind == Kind.MOVIE) Tmdb.movieGenres else Tmdb.tvGenres) { g -> Chip(g.name, genre == g) { genre = g } }
                     }
                 }
-                if (kind != Kind.TV && genre == null) item(key = "nollywood") { Column { NollywoodRow(nollywoodFilms) } }
                 if (kind == null && store.continueWatching.isNotEmpty()) item(key = "continue") {
                     // The first thing you'd continue is found ahead of time, so it starts at once.
                     LaunchedEffect(store.continueWatching.first().title.key) {
@@ -327,8 +326,25 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
         if (submitted.length < 2 && !filtering) emptyList() else Tmdb.find(submitted, Tmdb.CATS.find { it.id == cat }, year.ifEmpty { null })
     }
 
-    val films = remember(submitted, filtering) { if (filtering) emptyList() else findNollywood(submitted) }
+    val nigeria = cat == "nollywood"
+    var library by remember { mutableStateOf(emptyList<YoutubeFilm>()) }
+    var selected by remember { mutableStateOf<YoutubeFilm?>(null) }
+    if (nigeria) {
+        LaunchedEffect(Unit) {
+            library = NigerianMovies.local(context)
+            while (true) {
+                NigerianMovies.refresh(context)?.let { library = it }
+                delay(1800000L)
+            }
+        }
+        selected?.let { film -> FilmDialog(film) { selected = null } }
+    }
+    val films = remember(nigeria, library, submitted, year) {
+        if (nigeria) library.filter { it.matches(submitted, year) } else emptyList()
+    }
+    val matched = remember(films) { films.map { it.tmdbId }.filter { it > 0 }.toSet() }
     val tv2 = rememberLazyGridState()
+    LaunchedEffect(cat, year, submitted) { if (nigeria) tv2.scrollToItem(0) }
     val tvBar = LocalTopBar.current
     LazyVerticalGrid(
         GridCells.Adaptive(if (LocalTv.current) TvCard - 16.dp else if (LocalWide.current) 200.dp else 108.dp), Modifier.fillMaxSize().dpadScroll(tv2), state = tv2,
@@ -371,7 +387,7 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
                 }
             }
         }
-        if (query.isBlank() && store.searches.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (!nigeria && query.isBlank() && store.searches.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Recent searches", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), modifier = Modifier.weight(1f))
@@ -390,12 +406,18 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
                 }
             }
         }
-        if (films.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.bleed(Gutter, GutterEnd)) { NollywoodRow(films) }
+        if (films.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("Nollywood on YouTube · ${films.size}", color = Color.White,
+                    style = jakarta(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+            items(films, key = { "yt-${it.id}" }) { film ->
+                NigerianPoster(film) { selected = film; keyboard?.hide() }
+            }
         }
         when (val s = state) {
             Load.Loading -> if (submitted.length >= 2 || filtering) items(9) { Box(Modifier.aspectRatio(2f / 3f).shimmer()) }
-            is Load.Failed -> item(span = { GridItemSpan(maxLineSpan) }) { Failed(retry) }
+            is Load.Failed -> if (films.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Failed(retry) }
             is Load.Done -> when {
                 submitted.length < 2 && !filtering -> item(span = { GridItemSpan(maxLineSpan) }) {
                     if (store.searches.isEmpty()) Message("Find something to watch", "Movies, shows and people.")
@@ -404,7 +426,13 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
                 s.value.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                     Message("No results", if (filtering) "Try another year or category." else "Try a different title.")
                 }
-                else -> items(s.value, key = { it.key }) { t -> PosterCard(t, 108.dp) { if (submitted.length >= 2) store.rememberSearch(submitted); onOpen(t) } }
+                else -> {
+                    val remaining = s.value.filterNot { it.kind == Kind.MOVIE && it.id in matched }
+                    if (films.isNotEmpty() && remaining.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("More from Nigeria", color = Color.White, style = jakarta(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
+                    items(remaining, key = { it.key }) { t -> PosterCard(t, 108.dp) { if (submitted.length >= 2) store.rememberSearch(submitted); onOpen(t) } }
+                }
             }
         }
     }
@@ -1132,27 +1160,44 @@ internal fun Modifier.bleed(start: Dp, end: Dp) = layout { m, c ->
 }
 
 @Composable
-private fun NollywoodRow(films: List<YoutubeFilm>) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val wide = LocalWide.current
+private fun NigerianPoster(film: YoutubeFilm, open: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    SectionTitle("Nollywood on YouTube")
-    LazyRow(Modifier.tvEdgeFade(), contentPadding = PaddingValues(start = Gutter, end = GutterEnd, top = 10.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(films, key = { it.id }) { film ->
-            Column(Modifier.width(if (wide) 244.dp else 206.dp).focusGlow(shape).clip(shape)
-                .background(Glass).clickable {
-                    context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java)
-                        .putExtra("video", film.id))
-                }) {
-                AsyncImage(model = "https://i.ytimg.com/vi/${film.id}/hqdefault.jpg", contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                androidx.compose.material3.Text(film.title, Modifier.padding(start = 10.dp, top = 8.dp, end = 10.dp),
-                    fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), fontSize = 15.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                androidx.compose.material3.Text(film.channel, Modifier.padding(start = 10.dp, bottom = 9.dp),
-                    color = Soft, style = jakarta(), fontSize = 12.sp, maxLines = 1)
+    Column(Modifier.fillMaxWidth().focusGlow(shape).clip(shape).background(Glass).clickable(onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Ink), contentAlignment = Alignment.Center) {
+            if (film.poster.isBlank()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AsyncImage(film.thumbnail, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
+                    androidx.compose.material3.Text(film.channel, Modifier.padding(8.dp), fontSize = 12.sp,
+                        color = Soft, style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            } else AsyncImage(Tmdb.img(film.poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        androidx.compose.material3.Text(film.title, Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+            color = Color.White, style = jakarta(), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun FilmDialog(film: YoutubeFilm, close: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink)
+            .verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.Text(film.title, color = Color.White, fontSize = 21.sp,
+                fontWeight = FontWeight.Bold, style = jakarta())
+            androidx.compose.material3.Text("YouTube · ${film.channel}", color = Soft, style = jakarta())
+            val info = listOfNotNull(
+                if (film.release.isNotBlank()) "Released ${film.release}" else film.date.takeIf { it.isNotBlank() }?.let { "Uploaded $it" },
+                film.rating.takeIf { it.isNotBlank() }?.let { "TMDB $it/10" }
+            ).joinToString("  ·  ")
+            if (info.isNotEmpty()) androidx.compose.material3.Text(info, color = Soft, style = jakarta())
+            PrimaryButton("Play", R.drawable.ic_play_fill, Modifier.fillMaxWidth().tvFirstFocus(film.id)) {
+                context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java).putExtra("video", film.id))
             }
+            if (film.overview.isNotBlank()) androidx.compose.material3.Text(film.overview, color = Color.White, style = jakarta())
+            if (film.cast.isNotBlank()) androidx.compose.material3.Text("Cast · ${film.cast}", color = Soft, style = jakarta())
+            GhostButton("Close", R.drawable.ic_close, onClick = close)
         }
     }
 }

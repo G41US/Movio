@@ -21,8 +21,8 @@ class YoutubeMovieActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val film = nollywoodFilms.firstOrNull { it.id == intent.getStringExtra("video") }
-        if (film == null || !film.id.matches(Regex("[A-Za-z0-9_-]{11}"))) {
+        val videoId = intent.getStringExtra("video")
+        if (videoId == null || !videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) {
             finish()
             return
         }
@@ -48,7 +48,7 @@ class YoutubeMovieActivity : ComponentActivity() {
             allowContentAccess = false
         }
         val html = assets.open("nollywood.html").bufferedReader().use { it.readText() }
-        fun loadMovie() = view.loadDataWithBaseURL("https://$packageName/", html.replace("__VIDEO__", film.id), "text/html", "UTF-8", null)
+        fun loadMovie() = view.loadDataWithBaseURL("https://$packageName/", html.replace("__VIDEO__", videoId), "text/html", "UTF-8", null)
         retry = { loadMovie() }
         view.webViewClient = object : WebViewClient() {
             private fun external(url: Uri): Boolean {
