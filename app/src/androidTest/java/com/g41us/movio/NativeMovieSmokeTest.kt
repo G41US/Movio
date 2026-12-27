@@ -1,5 +1,6 @@
 package com.g41us.movio
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import android.graphics.SurfaceTexture
 import android.util.Log
 import android.view.Surface
@@ -49,8 +50,28 @@ class NativeMovieSmokeTest {
                 "m4s", "ts", "aac", "mp4" -> "media"
                 else -> "request"
             }
-            chain.proceed(chain.request()).also { Log.i("MovieTransport", "$stage HTTP ${it.code}") }
-        }.build()
+            val response = chain.proceed(chain.request())
+            Log.i("MovieTransport", "$stage ${url.host} HTTP ${response.code}")
+            response
+        }
+        .addInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val host = response.request.url.host
+            if (response.isSuccessful && response.header("Content-Type").orEmpty().contains("json", true)) {
+                // Only emit a fixed vocabulary of field names, never values or signed URLs.
+                val sample = runCatching { response.peekBody(4096).string() }.getOrDefault("")
+                val fields = listOf("success", "error", "message", "data", "sources", "streams", "url",
+                    "playlist", "file", "embed", "src", "servers", "results", "found", "status", "providers")
+                    .filter { sample.contains("\"" + it + "\"") }
+                Log.i("MovieTransport", "$host JSON fields $fields")
+            }
+            response
+        }
+        .eventListener(object : okhttp3.EventListener() {
+            override fun callFailed(call: okhttp3.Call, ioe: java.io.IOException) {
+                Log.i("MovieTransport", "${call.request().url.host} ${ioe.javaClass.simpleName}")
+            }
+        }).build()
 
     // Read public availability flags. Never forward credentials, host overrides or custom headers.
     private fun catalog(): Map<String, org.json.JSONObject> {
@@ -79,6 +100,13 @@ class NativeMovieSmokeTest {
             Log.i("MovieSmoke", "Disabled or restricted: " + names.filter { it.lowercase() in config && !enabled(it) })
             Log.i("MovieSmoke", "Absent: " + names.filter { it.lowercase() !in config })
         }
+        if (config.isEmpty()) return emptyMap()
+        for (name in names.filter { enabled(it) }) {
+            val row = config.getValue(name.lowercase())
+            val hosts = listOf("origin","api_url","movie_url","storage_url","runtime_url","search_url","player_url","referer")
+                .mapNotNull { key -> row.optString(key).toHttpUrlOrNull()?.host }.distinct()
+            Log.i("MovieSmoke", "Config $name $hosts")
+        }
         val checks = MovieChecks.urls(id)
         checks["VixSrc"] = "https://vixsrc.to/api/movie/$id"
         checks["Lightflix"] = "https://velarium.cc/en/watch/movie/$id"
@@ -102,7 +130,7 @@ class NativeMovieSmokeTest {
                 Log.i("MovieSmoke", "$name: homepage only")
             }
         }
-        return checks.filterKeys { config.isEmpty() || enabled(it) }
+        return checks.filterKeys { enabled(it) }
     }
 
     private fun render(url: String, mime: String): String {
@@ -181,7 +209,23 @@ class NativeMovieSmokeTest {
         if (InstrumentationRegistry.getArguments().getString("live") == "yes") {
             val hls = render("https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8", MimeTypes.APPLICATION_M3U8)
             Log.i("MovieSmoke", "Network HLS control = $hls")
-            for ((name, url) in targets(10378)) {
+            // Independent public catalogue checks. Do not send a movie ID or promote a redirect to a provider.
+            for (host in listOf("movy.ro", "movytv.cc")) {
+                val result = runCatching {
+                    val request = okhttp3.Request.Builder().url("https://$host/").build()
+                    publicClient.newCall(request).execute().use { response ->
+                        val html = response.peekBody(262144).string()
+                        val links = listOf("movytv.cc", "movy.sx", "movy.ro")
+                            .filter { html.contains("https://$it/") || html.contains("https://www.$it/") }
+                        val catalogue = html.contains("/movie/") || html.contains("/movies/")
+                        "HTTP ${response.code} final=${response.request.url.host} links=$links catalogueLinks=$catalogue"
+                    }
+                }.getOrElse { it.javaClass.simpleName }
+                Log.i("MovieSmoke", "Site only $host $result")
+            }
+            val targets = targets(10378)
+            check(targets.isNotEmpty()) { "No configured providers tested" }
+            for ((name, url) in targets) {
                 val report = runCatching {
                     val probe = MovieChecks.check(name, 10378, url, publicClient)
                     var result = probe.label
@@ -189,6 +233,7 @@ class NativeMovieSmokeTest {
                         return@runCatching "Discovery only · " + result
                     }
                     for ((i, track) in (probe.tracks + probe.external).take(3).withIndex()) {
+                        Log.i("MovieSmoke", "$name candidate host " + track.url.toHttpUrlOrNull()?.host)
                         val status = track.mime.substringAfter("/") + " " + render(track.url, track.mime)
                         result += " · option ${i+1} $status"
                         if (status.endsWith(" FRAME")) break
