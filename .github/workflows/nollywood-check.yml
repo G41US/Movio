@@ -9,6 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate catalogue and discovery
+        run: python -m unittest discover -s tools -p test_nollywood.py
+      - name: Check discovery configuration
+        env:
+          CONFIGURED: ${{ secrets.YOUTUBE_API_KEY != '' }}
+        run: |
+          if [ "$CONFIGURED" != true ]; then echo "::warning::YOUTUBE_API_KEY is missing"; else echo "Discovery key configured"; fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
