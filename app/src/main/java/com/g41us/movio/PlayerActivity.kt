@@ -742,6 +742,7 @@ class PlayerActivity : ComponentActivity() {
             resumePoint = ResumePoint(posKey(), active.currentPosition, active.playWhenReady)
         }
         videoHeight = 0
+        recoveringBackup = false
         refusals = 0
         cacheAllowed = useCache
         // Only save when staying on the same episode (e.g. switching source); episode changes save before moving.
@@ -964,6 +965,7 @@ class PlayerActivity : ComponentActivity() {
     }
     private var fromCache = false
     private var cacheAllowed = true
+    private var recoveringBackup = false
     private var reconnects = 0
 
     /** Stream links that worked, per episode/film and source, kept for 6 hours. */
@@ -1182,12 +1184,17 @@ class PlayerActivity : ComponentActivity() {
         }
         val d = exo.duration
         if (offlineId != null) { phase = Phase.NATIVE; playerView.visibility = View.VISIBLE; store.position(posKey())?.let { (p, _) -> if (p > 30_000) exo.seekTo(p) }; exo.play(); return }
+        if (!exo.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+            exo.stop()
+            onStreamFailed()
+            return
+        }
         val wrong = (!source.direct && d != C.TIME_UNSET && d in 1 until 150_000) ||
             (runtimeMs > 0 && d != C.TIME_UNSET && d > 0 && kotlin.math.abs(d - runtimeMs).toDouble() / runtimeMs > 0.3)
         if (wrong && fromCache) { fromCache = false; exo.stop(); dropLink(); start(sourceIndex, auto, save = false, useCache = false); return }
         if (!source.direct && d != C.TIME_UNSET && d in 1 until 150_000) {
             rejected.add(s.url); trying = null; exo.stop()
-            if (source.name in Source.HELPED && candidates.none { it.url !in rejected }) sourceFailed() else tryNext()
+            if ((recoveringBackup || source.name in Source.HELPED) && candidates.none { it.url !in rejected }) sourceFailed() else tryNext()
             return
         }
         val rt = runtimeMs
@@ -1197,6 +1204,7 @@ class PlayerActivity : ComponentActivity() {
             if (candidates.any { it.url !in rejected }) tryNext() else sourceFailed()
             return
         }
+        recoveringBackup = false
         phase = Phase.NATIVE
         score(sourceIndex, SystemClock.uptimeMillis() - startedAt)
         if (!demo && !counted && offlineId == null) {
@@ -1257,8 +1265,11 @@ class PlayerActivity : ComponentActivity() {
             auto = true; autoTried = 0
             if (offlineId == null && party == null && candidates.any { it.url !in rejected }) {
                 resumePoint = ResumePoint(posKey(), pos, exo.playWhenReady)
+                // The page is closed once playback starts. Its discovery callbacks can no longer help.
+                attempt++
                 phase = Phase.FINDING
                 fromCache = false
+                recoveringBackup = true
                 tryNext()
                 return
             }
@@ -1266,7 +1277,7 @@ class PlayerActivity : ComponentActivity() {
         }
         trying?.let { rejected.add(it.url) }
         trying = null
-        if (source.direct || source.name in Source.HELPED) {
+        if (recoveringBackup || source.direct || source.name in Source.HELPED) {
             if (candidates.any { it.url !in rejected }) tryNext() else sourceFailed()
             return
         }
