@@ -620,7 +620,14 @@ private fun EpisodeList(show: Title, season: Int, last: Progress?, onPlay: (Int)
                     verticalAlignment = Alignment.Top) {
                     Box(Modifier.width(if (wide) 220.dp else 132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Panel).border(if (current) 1.5.dp else 1.dp, if (current) Violet else Edge, RoundedCornerShape(12.dp))) {
                         NetImage(Tmdb.img(e.still ?: show.backdrop, "w300"), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        Box(Modifier.align(Alignment.Center).size(32.dp).clip(RoundedCornerShape(50)).background(Ink.copy(alpha = .65f)), contentAlignment = Alignment.Center) {
+                        val left = e.daysLeft
+                        if (left != null) Box(Modifier.fillMaxSize().background(Ink.copy(alpha = .6f)), contentAlignment = Alignment.Center) {
+                            // Not out yet: the days left instead of a play button.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(if (left == 0) "Today" else "$left", fontSize = if (left == 0) 16.sp else if (wide) 30.sp else 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, style = jakarta())
+                                if (left > 0) Text(if (left == 1) "day left" else "days left", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Soft, style = jakarta())
+                            }
+                        } else Box(Modifier.align(Alignment.Center).size(32.dp).clip(RoundedCornerShape(50)).background(Ink.copy(alpha = .65f)), contentAlignment = Alignment.Center) {
                             Icon(painterResource(R.drawable.ic_play_fill), null, tint = Color.White, modifier = Modifier.size(15.dp))
                         }
                     }
@@ -629,8 +636,9 @@ private fun EpisodeList(show: Title, season: Int, last: Progress?, onPlay: (Int)
                         Text("${e.number}. ${e.name}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (current) Color.White else Soft, style = jakarta(),
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(3.dp))
-                        Text(listOfNotNull(e.runtime?.let { "${it}m" }, if (current) "Watching" else null).joinToString("  ·  ").ifBlank { "Episode ${e.number}" },
-                            fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (current) Violet else Muted, style = jakarta())
+                        val coming = e.comingLabel
+                        Text(coming ?: listOfNotNull(e.runtime?.let { "${it}m" }, if (current) "Watching" else null).joinToString("  ·  ").ifBlank { "Episode ${e.number}" },
+                            fontSize = 12.sp, fontWeight = if (coming != null) FontWeight.SemiBold else FontWeight.Medium, color = if (coming != null) Gold else if (current) Violet else Muted, style = jakarta())
                         if (e.overview.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text(e.overview, fontSize = if (wide) 14.sp else 12.5.sp, lineHeight = if (wide) 20.sp else 18.sp, color = Muted, style = jakarta(),
