@@ -121,7 +121,7 @@ jobs:
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; sleep 4; adb exec-out screencap -p > shots/22a.png
             adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; sleep 4; adb exec-out screencap -p > shots/22b.png
             # Episodes not out yet: Cupertino (S1E10 airs 17 Jan 2027) shows the days left.
-            adb shell am start -n com.g41us.movio/.MainActivity --ei open_id 303630 --es open_kind TV; sleep 10; adb exec-out screencap -p > shots/e1_details.png
+            adb shell am force-stop com.g41us.movio; sleep 2; adb shell am start -n com.g41us.movio/.MainActivity --ei open_id 303630 --es open_kind TV; sleep 14; adb exec-out screencap -p > shots/e1_details.png
             for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1.2; done; sleep 3; adb exec-out screencap -p > shots/e2_episodes.png
             for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1.2; done; sleep 3; adb exec-out screencap -p > shots/e3_episodes_more.png
             adb shell input keyevent KEYCODE_BACK; sleep 2
