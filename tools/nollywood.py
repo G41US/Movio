@@ -144,6 +144,8 @@ def build(seeds, previous):
         raise RuntimeError('Insufficient channel coverage. Keeping the previous feed.')
     ids = set()
     old = {v['id']: v for v in previous}
+    overrides = Path('tools/nollywood-artwork.json')
+    artwork = json.loads(overrides.read_text()) if overrides.exists() else {}
     now = int(time.time())
     depth = int(os.getenv('MOVIO_PAGES', '3' if not old else '1'))
     deep = depth > 1
@@ -161,7 +163,7 @@ def build(seeds, previous):
     # Recheck the oldest portion on each pass, within the project quota.
     ids.update(sorted(old, key=lambda i:old[i].get('verified',0))[:1250])
     videos.update(batch('videos', ids - set(videos), parts))
-    rows = [v for i,v in old.items() if i not in ids and i not in known and
+    rows = [v.copy() for i,v in old.items() if i not in ids and i not in known and
             v.get('channelId') in channels and now-v.get('verified',0)<28*86400]
     for video_id, video in videos.items():
         s = video['snippet']
@@ -197,6 +199,11 @@ def build(seeds, previous):
             except RuntimeError:
                 # A TMDB outage must not hide an otherwise playable upload.
                 row.update({k:cached[k] for k in ('tmdbId','poster','overview','release','rating','cast') if k in cached and cached.get('title') == row['title']})
+        if row.get('poster','').startswith('https://'):
+            row.pop('poster', None)
+        approved = artwork.get(row['id'])
+        if approved and approved.get('source') and approved.get('poster','').startswith('https://'):
+            row['poster'] = approved['poster']
         if row.get('tmdbId'):
             identity = (row['tmdbId'],row.get('part',0))
             if identity in seen:

@@ -326,7 +326,7 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
         if (submitted.length < 2 && !filtering) emptyList() else Tmdb.find(submitted, Tmdb.CATS.find { it.id == cat }, year.ifEmpty { null })
     }
 
-    val nigeria = cat == "nollywood"
+    val nigeria = cat == "nollywood" && !Tmdb.kids
     var library by remember { mutableStateOf(emptyList<YoutubeFilm>()) }
     var selected by remember { mutableStateOf<YoutubeFilm?>(null) }
     val prefs = remember(context) { nigeriaPrefs(context) }
@@ -1218,7 +1218,7 @@ private fun NigerianPoster(film: YoutubeFilm, open: () -> Unit) {
                     androidx.compose.material3.Text(film.title, Modifier.padding(8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold,
                         color = Soft, style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-            } else AsyncImage(Tmdb.img(film.poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else AsyncImage(if (film.poster.startsWith("https://")) film.poster else Tmdb.img(film.poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         androidx.compose.material3.Text(if (film.poster.isBlank() && film.part == 0) film.channel else film.label, Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
             color = Color.White, style = jakarta(), fontSize = 14.sp, fontWeight = FontWeight.Bold,

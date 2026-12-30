@@ -21,7 +21,7 @@ class Catalogue(unittest.TestCase):
             self.assertTrue(x['title'])
         source = n.SEED.parents[1].joinpath('java/com/g41us/movio/Screens.kt').read_text()
         self.assertNotIn('NigerianMovies', source.split('fun SearchScreen')[0])
-        self.assertIn('val nigeria = cat == "nollywood"', source)
+        self.assertIn('val nigeria = cat == "nollywood" && !Tmdb.kids', source)
         self.assertIn('if (nigeria) browseFilms(library.filter', source)
 
     def test_playability(self):
@@ -70,3 +70,13 @@ class Catalogue(unittest.TestCase):
         d=n.describe({'title':'HOME - BIMBO ADEMOYE, RAY EMODI | Romantic Nigerian Movie'},'Home')
         self.assertEqual(d['cast'],'Bimbo Ademoye, Ray Emodi')
         self.assertIn('Romance',d['tags'])
+
+    @patch.dict(n.os.environ, {'TMDB_API_KEY':'test'})
+    @patch.object(n,'get')
+    def test_older_upload_requires_matching_cast(self,get):
+        movie = dict(title='Hope', id=123, release_date='2019-02-01')
+        row = dict(title='Hope', date='2026-03-02', cast='Bimbo Ademoye')
+        details = dict(movie, origin_country=['NG'], credits={'cast':[{'name':'Bimbo Ademoye'}]})
+        get.side_effect = [dict(results=[movie]), details, dict(results=[movie]), details]
+        self.assertEqual(n.metadata(row)['tmdbId'],123)
+        self.assertEqual(n.metadata(dict(row, cast='Another Person')), {})

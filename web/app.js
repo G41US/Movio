@@ -953,7 +953,7 @@ async function search() {
     const my = ++token;
     out.innerHTML = loading();
     const cat = CATS.find((c) => c.id === filt.cat), yr = yearRange(filt.year);
-    window.nigerianCinema(view.querySelector("#ng"), filt.cat === "nollywood", text, yr);
+    window.nigerianCinema(view.querySelector("#ng"), filt.cat === "nollywood" && !kids(), text, yr);
     let raw = [];
     try {
       if (text.length >= 2) {

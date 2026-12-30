@@ -49,7 +49,7 @@
     open.href='https://www.youtube.com/watch?v='+f.id; open.target='_blank'; open.rel='noopener noreferrer';
     let player, ticker, timeout;
     function save() {
-      if (player?.getPlayerState?.()!==1) return;
+      if (![1,2].includes(player?.getPlayerState?.())) return;
       const t=Math.floor(player.getCurrentTime());
       change(f.id,{seen:Date.now(),pos:t>=player.getDuration()-30?0:t});
     }
@@ -68,6 +68,7 @@
         player=new YT.Player(mount,{width:'100%',height:'100%',videoId:f.id,
           playerVars:{origin:location.origin,playsinline:1,autoplay:1,start:record(f.id).pos||0},
           events:{onReady:()=>clearTimeout(timeout),onError:fail,onStateChange:e=>{
+            if(e.data===2) save();
             if(e.data===1) change(f.id,{seen:Date.now()});
             if(e.data===0) change(f.id,{seen:Date.now(),pos:0});
           }}});
@@ -94,7 +95,9 @@
     box.onclose=()=>{save();clearTimeout(timeout);clearInterval(ticker);player?.destroy();box.remove();window.removeEventListener('hashchange',leave);render();};
     document.body.append(box);box.showModal();
   }
+  let refreshTimer;
   window.nigerianCinema=async (root, active, q, yr)=>{
+    clearTimeout(refreshTimer);
     const mine=++ticket;
     if(!root) return;
     root.replaceChildren();
@@ -133,7 +136,7 @@
       function tile(f,hero=false){
         const b=button('',()=>details(f,render),hero?'ngHero':'ngTile'),image=node('img');
         image.loading='lazy';image.alt='';
-        image.src=!hero&&f.poster?'https://image.tmdb.org/t/p/w342'+f.poster:thumb(f);
+        image.src=!hero&&f.poster?(f.poster.startsWith('https://')?f.poster:'https://image.tmdb.org/t/p/w342'+f.poster):thumb(f);
         image.onerror=()=>{image.onerror=null;image.style.opacity='1';image.src=thumb(f);};
         b.append(image,node('strong',label(f)),node('small','YouTube · '+f.channel));return b;
       }
@@ -145,6 +148,7 @@
     }
     if(!library)try{library=await read('nollywood-seed.json');}catch{library=[];}
     render();
+    refreshTimer=setTimeout(()=>{if(root.isConnected&&!document.querySelector(".ngDialog"))window.nigerianCinema(root,active,q,yr);},1801000);
     if(Date.now()-updated>1800000){
       task ||= read(remote).then(list=>{library=list;updated=Date.now();}).catch(()=>{updated=Date.now()-1740000;}).finally(()=>{task=null;});
       await task;render();
