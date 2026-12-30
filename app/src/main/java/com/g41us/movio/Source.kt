@@ -42,7 +42,7 @@ internal fun Playable.withAlternatives(response: JSONObject): Playable {
  */
 object Source {
     /** Sources Movio's helper can hand over as a clean stream (no web page, no ads), like the web app. */
-    val HELPED = setOf("Club", "Mist", "Main", "Amber", "Nova", "Goo")
+    val HELPED = setOf("Mist", "Main", "Amber", "Nova", "Goo")
 
     /**
      * Streams found ahead of time (a title's page is open, or you're on its Continue watching card), so pressing

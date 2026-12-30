@@ -90,7 +90,7 @@ async function dlRun(id) {
   const text = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
   // The first source whose stream actually opens (some answer but then refuse the stream itself).
   let o = null, mediaUrl, m;
-  for (const name of [firstSrc(t), firstSrc(t) === "Club" ? "Main" : "Club", "Mist"]) {
+  for (const name of ["Main", "Mist"]) {
     const x = await lookup(`${HELPER}/${name.toLowerCase()}/${path}`);
     if (!x?.ok || !x.url) continue;
     try {
@@ -416,12 +416,11 @@ function srcResult(name, ok) {
   if (s.ok + s.bad > 40) { s.ok = Math.round(s.ok / 2); s.bad = Math.round(s.bad / 2); }
   db.set("srcStats", srcStats);
 }
-/** Sources that have been working lately move up; the one that played this title last goes first. */
-function rankSources(order, t) {
+/** Prefer sources with more successful starts. Ties retain the configured order. */
+function rankSources(order) {
   const score = (n) => { const s = srcStats[n]; return s ? (s.ok + 1) / (s.ok + s.bad + 2) : 0.5; };
   const ranked = [...order].sort((a, b) => score(b) - score(a) || order.indexOf(a) - order.indexOf(b));
-  const a = firstSrc(t), b = a === "Club" ? "Main" : "Club";
-  return [a, b, ...ranked.filter((n) => n !== a && n !== b)];   // the same order on every device
+  return [...ranked.filter(shown), ...ranked.filter(n => !shown(n))];
 }
 const continueWatching = () => Object.values(recent).sort((a, b) => b.at - a.at);
 
@@ -1203,10 +1202,8 @@ new MutationObserver(() => {
 
 // ---------- Player ----------
 /** Only sources that play in Movio's own player (no ads). Main has films only. */
-const OWN = ["Club", "Main", "Nova", "Mist"];   // the three you see, then Mist as a quiet backup
-// New films and series (this year or last) start on Club: Main often has a cinema camera copy of those, Club waits for an HD one.
-// Everything older starts on Main, which has nearly all of it in HD.
-const firstSrc = (t) => (+String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1 ? "Club" : "Main");
+const OWN = ["Main", "Nova", "Mist"];
+const isRecentFilm = t => t.kind === "movie" && +String(t.year || "").slice(0, 4) >= new Date().getFullYear() - 1;
 const shown = (n) => n !== "Mist" && n !== "Swift";   // quiet backups, tried last
 // New films also get Prime, Swift and VIP first, played in the site's own player inside Movio's page
 // (a browser won't let Movio's controls reach a film on another site).
@@ -1218,15 +1215,11 @@ const EMBED = {
   Prime: (t, s, e, x) => (t.kind === "movie" ? `https://ythd.org/embed/movie/${t.id}` : `https://ythd.org/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
   Swift: (t, s, e) => t.kind === "movie" ? `https://cinemaos.tech/player/${t.id}` : `https://cinemaos.tech/player/${t.id}/${s}/${e}`,
   VIP: (t, s, e, x) => (t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
-  Rift: (t, s, e) => t.kind === "movie" ? `https://embed.vidrift.net/embed/movie/${t.id}` : `https://embed.vidrift.net/embed/tv/${t.id}/${s}/${e}`,
+
 };
 // New films start on Amber (a finder that hands over a plain stream, so Movio's own player runs it).
 // (Prime and VIP stay in the apps only: on the web they'd open an ad tab the browser won't let Movio stop.)
-const embedsFor = (t) => (t.kind === "movie" && firstSrc(t) === "Club" ? ["Amber"] : []);
-// Last resort: Rift (vidrift), in its own player, boxed in so its ads can't open tabs (it still plays that way).
-// Not Swift: its player shows a robot check you can't close and plays dubbed copies.
-const lastFor = () => ["Rift"];
-const sourceOrder = () => OWN;
+const playbackOrder = t => [...(isRecentFilm(t) ? ["Amber"] : []), ...rankSources(OWN)];
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
 let hlsLib = null;
@@ -1292,7 +1285,7 @@ async function player(kind, id, s, e) {
   view.innerHTML = loading();
   let t = titles[`${kind}:${id}`];
   if (!t) t = parse(await tmdb(`${kind}/${id}`), kind);
-  P = { t, s: +s, e: +e, order: [...embedsFor(t), ...rankSources(sourceOrder(kind), t), ...lastFor(t)], tried: new Set(), tracks: [], offset: 0, segments: [], pre: {} };
+  P = { t, s: +s, e: +e, order: playbackOrder(t), tried: new Set(), tracks: [], offset: 0, segments: [], pre: {} };
   const me = P;
   const pick = localStorage.getItem(`src:${key(t)}`);
   view.innerHTML = `<div class="player">
@@ -1353,7 +1346,8 @@ async function player(kind, id, s, e) {
   if (pick && P.order.includes(pick)) return start(pick, false);
   if (EMBED[P.order[0]]) return start(P.order[0], true);
   // Prefer the best-ranked source, but don't wait more than 3 s for it if another is already ready.
-  start(await firstReady(me), true);
+  const choice = await firstReady(me);
+  if (me === P && !me.source && choice) start(choice, true);
 }
 
 // Amber's copies are often H.265, which many laptop browsers can't show: those ask it for H.264 copies only.
@@ -1361,19 +1355,32 @@ async function player(kind, id, s, e) {
 const appleHls = () => nativeHls() && /Apple/.test(navigator.vendor || "");
 const hevc = () => appleHls() || ["hvc1.1.6.L120.90", "hev1.1.6.L120.90"].some((c) => (window.MediaSource || window.ManagedMediaSource)?.isTypeSupported?.(`video/mp4; codecs="${c}"`));
 const helperUrl = (n, path) => `${HELPER}/${n.toLowerCase()}/${path}${(n === "Amber" || n === "Nova") && !hevc() ? "?h264=1" : ""}`;
-const lookup = (u) => fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }).then((r) => r.json()).catch(() => null);
+async function lookup(u) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(u, { signal: controller.signal });
+    if (!response.ok) return {ok:false};
+    const result = await response.json();
+    return result?.ok && typeof result.url === "string" && result.url.trim() ? result : {ok:false};
+  } catch {
+    return {ok:false};
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function firstReady(me) {
   const done = {};
   me.order.forEach((n) => me.pre[n]?.then((o) => (done[n] = o || {})));
   const t0 = Date.now();
-  while (me === P) {
+  while (me === P && !me.source) {
     const best = me.order.find((n) => !(n in done) || done[n].ok);
     if (!best) return me.order[0];
-    if (done[best]?.ok || EMBED[best]) return best;   // an embedded player (Rift) is never asked ahead: its turn means the rest failed
+    if (done[best]?.ok || EMBED[best]) return best;
     if (Date.now() - t0 > 3000) { const ready = me.order.find((n) => done[n]?.ok); if (ready) return ready; }
     await sleep(150);
   }
-  return me.order[0];
+  return null;
 }
 
 /** Taking too long: each source with how it's doing, plus try again. */
@@ -1400,7 +1407,7 @@ function finding(text) {
 
 async function start(name, auto = true) {
   const me = P;
-  if (!me) return;
+  if (!me || !me.order.includes(name)) return;
   savePlayer();
   me.source = name; me.auto = auto; me.tried.add(name); me.video = null; me.emb = null; me.direct = null;
   if (PARTY && !auto) TG.source(name);   // picking a source by hand in a party moves everyone to it
@@ -1543,13 +1550,13 @@ function embedCues(x) {
   return x.cues;
 }
 
-/** Club / Peach streams, played through the helper so they play here in Movio's own player (no ads). */
+/** Streams, played through the helper so they play here in Movio's own player (no ads). */
 async function viaHelper(src) {
   const me = P;
   finding("Finding the best stream");
   try {
     const path = me.t.kind === "tv" ? `tv/${me.t.id}/${me.s}/${me.e}` : `movie/${me.t.id}`;
-    const o = (await (me.pre[me.source] || fetch(helperUrl(me.source, path)).then((r) => r.json()))) || {};
+    const o = (await (me.pre[me.source] || lookup(helperUrl(me.source, path)))) || {};
     if (me !== P || me.dead) return;
     if (!o.ok || !o.url) { if (o.ok === false) srcResult(me.source, false); return next(); }
     // A plain video file (Nova's MovieBox copies) can also be saved: the footer gets a Download button.

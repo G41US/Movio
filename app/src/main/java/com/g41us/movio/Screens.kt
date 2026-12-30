@@ -550,7 +550,7 @@ fun DetailsScreen(title: Title, store: Store, onOpen: (Title) -> Unit, onPerson:
         kotlinx.coroutines.delay(400)
         val ws = if (title.kind == Kind.TV) last?.season ?: 1 else 1
         val we = if (title.kind == Kind.TV) last?.episode ?: 1 else 1
-        for (n in listOf("Club", "Main")) Source.warmUp(n, title.kind, title.id, ws, we)
+        Source.warmUp("Main", title.kind, title.id, ws, we)
     }
     LaunchedEffect(title.key) { Prefetch.title(title, last?.season ?: 1, last?.episode ?: 1) }
     var season by remember(title.key) { mutableIntStateOf(last?.season ?: 1) }

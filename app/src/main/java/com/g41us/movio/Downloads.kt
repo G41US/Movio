@@ -195,7 +195,7 @@ object Downloads {
 
     /**
      * Downloads without opening the player (from a title's page, a whole season, or Smart downloads):
-     * finds a clean stream from Club, then the other helper sources, plus a subtitle in your language.
+     * finds a clean stream from the available helper sources, plus a subtitle in your language.
      */
     fun fetch(context: Context, t: Title, season: Int, episode: Int, done: (String?) -> Unit = {}) {
         val app = context.applicationContext

@@ -9,10 +9,7 @@ data class StreamSource(val name: String, val base: String, val web: Boolean = f
     val direct get() = base.isEmpty()
 
     fun url(kind: Kind, id: Int, s: Int, e: Int): String = if (name == "Swift") (if (kind == Kind.MOVIE) "$base/$id" else "$base/$id/$s/$e")
-        else if (kind == Kind.MOVIE) "$base/movie/$id" + query(movie = true) else when (name) {
-        "Club" -> "$base/tv/$id-$s-$e"
-        else -> "$base/tv/$id/$s/$e" + query(movie = false)
-    }
+        else if (kind == Kind.MOVIE) "$base/movie/$id" + query(movie = true) else "$base/tv/$id/$s/$e" + query(movie = false)
 
     private fun query(movie: Boolean) = when (name) {
         "Vix" -> "?autoplay=true"
@@ -25,18 +22,12 @@ data class StreamSource(val name: String, val base: String, val web: Boolean = f
 /** Sources that play in Movio's own player. */
 object Sources {
     val all = listOf(
-        // The two you see: Club (proper HD copies of new films) and Main (nearly everything, in HD).
-        StreamSource("Club", "https://moviesapi.to"),
         StreamSource("Main", "https://player.vidzee.wtf/embed"),
-        // Backups, used by themselves only when both of those can't play a title.
         StreamSource("Mist", "https://play.xpass.top/e", hidden = true),
         StreamSource("Nero", "https://vidfast.pro", hidden = true),
         StreamSource("Azute", "https://vidrock.to", hidden = true),
         // Echo: vidsrc.su (from fmhy's list), caught from its page; plays The Boondocks and films the others miss.
         StreamSource("Echo", "https://vidsrc.su", hidden = true),
-        // Rift: embed.vidrift.net (7movies' player), caught from its page; has new films in English with clean copies.
-        StreamSource("Rift", "https://embed.vidrift.net/embed"),
-        StreamSource("Flixify", "https://vidflix.club", hidden = true),
         // New films in HD (the servers 4 and 6 of solarmoviesz.org), caught from their page into Movio's player.
         StreamSource("Prime", "https://ythd.org/embed", hidden = true),
         StreamSource("Swift", "https://cinemaos.tech/player", hidden = true),
@@ -53,19 +44,24 @@ object Sources {
         StreamSource("Wave Dub", "https://vidnest.fun", hidden = true),
     )
 
-    /**
-     * Which of the two goes first. Films and series from this year or last: Club (Main often has a cinema camera copy of
-     * those, Club waits for a proper HD one). Everything older: Main, which has nearly all of it in HD.
-     */
-    fun first(kind: Kind, year: String?): String {
-        val y = year?.take(4)?.toIntOrNull() ?: return "Main"
-        return if (y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) "Club" else "Main"
+    fun contains(name: String) = all.any { it.name == name }
+
+    // Keep age-based ordering independent of any particular provider.
+    fun isRecent(year: String?): Boolean {
+        val y = year?.take(4)?.toIntOrNull() ?: return false
+        return y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1
     }
-    fun second(kind: Kind, year: String?) = if (first(kind, year) == "Club") "Main" else "Club"
-    /** What plays first: new films start on Prime (HD), everything else as [first]. */
+
+    fun first(kind: Kind, year: String?) = "Main"
+    fun second(kind: Kind, year: String?) = "Nova"
     fun lead(kind: Kind, year: String?, anime: Boolean = false) = order(kind, year, anime).first()
-    /** New films: Rift (clean English copies), then Amber, Prime, Swift, VIP, Club and Main. New series: Club, then Main. Everything else: Main, then Club. */
-    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> = if (anime) listOf("Wave") + order(kind, year) + "Wave Dub" else if (kind == Kind.MOVIE && first(kind, year) == "Club") listOf("Rift", "Amber", "Prime", "Swift", "VIP", "Club", "Main", "Echo", "Nova", "Goo") else listOf(first(kind, year), second(kind, year), "Echo", "Rift", "Nova", "Goo")
+
+    fun order(kind: Kind, year: String?, anime: Boolean = false): List<String> {
+        val normal = if (kind == Kind.MOVIE && isRecent(year))
+            listOf("Amber", "Prime", "Swift", "VIP", "Main", "Echo", "Nova", "Goo")
+        else listOf("Main", "Echo", "Nova", "Goo")
+        return if (anime) listOf("Wave") + normal + "Wave Dub" else normal
+    }
     /** Pages that only open for viewers coming from solarmoviesz.org (and gate play behind an ad window). */
     fun referer(name: String) = when (name) { "VIP" -> "https://flixmovie.cc/"; "Prime", "Swift" -> "https://solarmoviesz.org/"; else -> "https://braflix.at/" }
 

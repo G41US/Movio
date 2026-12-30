@@ -223,8 +223,8 @@ class PlayerActivity : ComponentActivity() {
         }
     }
     /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
-    private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
-    private val firstSource get() = intent.getStringExtra("source") ?: Sources.lead(kind, year, isAnime)
+    private val keepSource get() = party?.st?.src?.takeIf { Sources.contains(it) } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
+    private val firstSource get() = intent.getStringExtra("source")?.takeIf { Sources.contains(it) } ?: Sources.lead(kind, year, isAnime)
     private val year get() = title?.year ?: intent.getStringExtra("year")
 
     /** Anime (per Movio's helper): starts on Wave, AnimeWave's source. */
@@ -721,7 +721,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun startAutomatic(preferred: String? = null, save: Boolean = true) {
-        val explicit = party?.st?.src?.takeIf { it.isNotBlank() }
+        val explicit = party?.st?.src?.takeIf { Sources.contains(it) }
         val options = order()
         val next = explicit?.let { Sources.index(it) }
             ?: options.firstOrNull { Sources.all[it].name == preferred && preferred !in PlaybackSettings.health.cooling(SystemClock.elapsedRealtime()) }
@@ -795,7 +795,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         fromCache = false
-        // Club, Mist and Main: Movio's helper hands over the stream itself, so it plays in Movio's
+        // Helper sources: Movio's helper hands over the stream itself, so it plays in Movio's
         // own player (never the source's web page with its ads). If it doesn't have the title, try the next source.
         if (source.name in Source.HELPED) {
             pageHost = ""
@@ -1003,7 +1003,7 @@ class PlayerActivity : ComponentActivity() {
     private fun order(): List<Int> {
         val forced = intent.getStringExtra("source")?.takeIf { n -> Sources.all.any { it.name == n } }
         val defaults = (listOfNotNull(forced) + Sources.order(kind, year, isAnime) +
-            listOf("Mist", "Azute", "Nero", "Flixify") + fastest().map { Sources.all[it].name })
+            listOf("Mist", "Azute", "Nero") + fastest().map { Sources.all[it].name })
             .filter { n -> Sources.all.any { it.name == n } }.distinct()
         val last = prefs.getString("working:" + posKey(), null) ?: title?.let { store.sourceFor(it) }
         return plan.order(defaults, last, failedSources.map { Sources.all[it].name }.toSet(),
