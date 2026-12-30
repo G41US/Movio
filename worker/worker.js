@@ -667,19 +667,6 @@ export default {
         }
         return json200({ ok: false, ...(url.searchParams.has("why") ? { why, found: all.length } : {}) });
       }
-      // Rift: vidrift's player page carries its stream link (whole fMP4 copies, English audio first, no referrer needed).
-      if (p.startsWith("/rift/")) {
-        const [kind, id, se, ep] = p.slice(6).split("/");
-        const page = `https://embed.vidrift.net/embed/${kind === "tv" ? `tv/${id}/${se}/${ep}` : `movie/${id}`}`;
-        const html = await fetch(page, { headers: { "User-Agent": UA, Referer: "https://7movies.ws/" }, signal: AbortSignal.timeout(10000) }).then((r) => r.text()).catch(() => "");
-        const m = html.match(/https:\/\/[a-z0-9.-]+\/p\/[0-9a-f]{8,}\/[a-z0-9_]+\.m3u8[^"'\s<\\]*/i)
-          || html.match(/https:\/\/[a-z0-9.-]+\/p\/[0-9a-f]{8,}/i);
-        let src = m ? m[0] : "";
-        if (src && !/\.m3u8/.test(src)) src += "/index.m3u8?cdn=s2";
-        const ok = src && await fetch(src, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }).then(async (r) => r.ok && (await r.text()).startsWith("#EXTM3U")).catch(() => false);
-        if (!ok) return json200({ ok: false, ...(url.searchParams.has("why") ? { why: [`page ${html.length} bytes`, `link ${src || "none"}`] } : {}) });
-        return json200({ ok: true, url: await hlsLink(env, url.origin, src, "https://embed.vidrift.net/"), src, tracks: [] });
-      }
       // Goo: goojara's own copies (it has titles the others lack, e.g. The Boondocks): the Wootly video id for the app.
       if (p.startsWith("/goo/")) {
         const [kind, id, se, ep] = p.slice(5).split("/");
