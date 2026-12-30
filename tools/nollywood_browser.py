@@ -15,6 +15,7 @@ with sync_playwright() as p:
    if 'i.ytimg.com' in url: return route.fulfill(body='<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#345"/></svg>',content_type='image/svg+xml')
    return route.fulfill(body='{"results":[]}',content_type='application/json')
   page.route('**/*',handle)
+  page.add_init_script("localStorage.setItem('p.done','1')")
   page.goto('http://127.0.0.1:8272/#/search', wait_until='domcontentloaded')
   assert page.locator('.ngTile').count()==0
   page.locator('[data-cat=nollywood]').click()

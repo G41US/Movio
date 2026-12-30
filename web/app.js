@@ -980,7 +980,7 @@ async function search() {
     if (my !== token) return;
     const seen = new Set();
     const items = raw.filter(kidsOk).map((x) => parse(x, x.media_type)).filter((t) => t && t.poster && !seen.has(key(t)) && seen.add(key(t)));
-    out.innerHTML = items.length ? items.map(poster).join("") : `<div class="empty" style="grid-column:1/-1"><b>${I.t("No results")}</b><span class="muted">${I.t(cat || yr ? "Try another year or category." : "Try a different title.")}</span></div>`;
+    out.innerHTML = items.length ? items.map(poster).join("") : cat?.id === "nollywood" ? "" : `<div class="empty" style="grid-column:1/-1"><b>${I.t("No results")}</b><span class="muted">${I.t(cat || yr ? "Try another year or category." : "Try a different title.")}</span></div>`;
   };
   q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 350); });
   q.addEventListener("keydown", (e) => { if (e.key === "Enter") { rememberSearch(q.value); q.blur(); } });

@@ -134,14 +134,14 @@
         const b=button('',()=>details(f,render),hero?'ngHero':'ngTile'),image=node('img');
         image.loading='lazy';image.alt='';
         image.src=!hero&&f.poster?'https://image.tmdb.org/t/p/w342'+f.poster:thumb(f);
-        image.onerror=()=>{image.onerror=null;image.src=thumb(f);};
+        image.onerror=()=>{image.onerror=null;image.style.opacity='1';image.src=thumb(f);};
         b.append(image,node('strong',label(f)),node('small','YouTube · '+f.channel));return b;
       }
       if(area==='Latest'&&!q&&!yr&&rows.length)root.append(tile(rows.slice(0,24).sort((a,b)=>b.views-a.views)[0],true));
       root.append(node('h2','Nollywood on YouTube · '+rows.length));
       const grid=node('div','','grid');rows.slice(0,limit).forEach(f=>grid.append(tile(f)));root.append(grid);
       if(limit<rows.length)root.append(button('Show more',()=>{limit+=48;render();}));
-      root.append(node('h3','More from Nigeria'));
+      if(!rows.length)root.append(node('p','No matches here. Try Latest or change the filters.'));
     }
     if(!library)try{library=await read('nollywood-seed.json');}catch{library=[];}
     render();
