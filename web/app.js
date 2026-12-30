@@ -1218,12 +1218,14 @@ const EMBED = {
   Prime: (t, s, e, x) => (t.kind === "movie" ? `https://ythd.org/embed/movie/${t.id}` : `https://ythd.org/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
   Swift: (t, s, e) => t.kind === "movie" ? `https://cinemaos.tech/player/${t.id}` : `https://cinemaos.tech/player/${t.id}/${s}/${e}`,
   VIP: (t, s, e, x) => (t.kind === "movie" ? `https://embed.vidsrc.si/embed/movie/${t.id}` : `https://embed.vidsrc.si/embed/tv/${t.id}/${s}/${e}`) + `?autoplay=0&controls=false${at(x)}`,
+  Rift: (t, s, e) => t.kind === "movie" ? `https://embed.vidrift.net/embed/movie/${t.id}` : `https://embed.vidrift.net/embed/tv/${t.id}/${s}/${e}`,
 };
 // New films start on Amber (a finder that hands over a plain stream, so Movio's own player runs it).
 // (Prime and VIP stay in the apps only: on the web they'd open an ad tab the browser won't let Movio stop.)
 const embedsFor = (t) => (t.kind === "movie" && firstSrc(t) === "Club" ? ["Amber"] : []);
-// No embedded last resort: Swift's player now shows a robot check you can't close and plays dubbed copies.
-const lastFor = () => [];
+// Last resort: Rift (vidrift), in its own player, boxed in so its ads can't open tabs (it still plays that way).
+// Not Swift: its player shows a robot check you can't close and plays dubbed copies.
+const lastFor = () => ["Rift"];
 const sourceOrder = () => OWN;
 const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
 const canHls = () => nativeHls() || !!window.MediaSource;
@@ -1416,7 +1418,7 @@ function embed(name) {
   const st = stageEl();
   // Movio's own controls go over the site's player (taps never reach its ads): Swift takes orders from Movio's
   // page; Prime and VIP are reloaded at the right spot (see EMBED).
-  const ctl = true;
+  const ctl = name !== "Rift";   // Rift takes no orders from Movio's page: its own controls stay
   const saved = positions[posKey(me.t, me.s, me.e)];
   const from = saved && saved[0] > 30 && (!saved[1] || saved[0] < saved[1] - 60) ? saved[0] : 0;
   me.emb = { t: from, dur: saved?.[1] || 0, playing: false, at: Date.now(), ctl, live: false, reload: !EMBED_CMD.has(name), from, tapFirst: true };
@@ -1434,7 +1436,7 @@ function embed(name) {
 }
 
 /** Players that still play boxed in (no pop-up ad tabs, no leaving Movio); Prime and VIP refuse to (sandbox test, iPhone). */
-const BOXED = new Set();   // none: Swift refused it too (it played boxed in the test, but not when watching)
+const BOXED = new Set(["Rift"]);   // Swift refused it (it played boxed in the test, but not when watching)
 /** Players that obey Movio's page (play, pause, seek); the rest are reloaded at the spot instead. */
 const EMBED_CMD = new Set(["Swift"]);
 /** Prime/VIP: start (or carry on) at a spot by reloading the player there; pausing leaves the picture behind. */

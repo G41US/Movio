@@ -30,7 +30,19 @@ data class Title(
 }
 
 data class Season(val number: Int, val name: String, val episodeCount: Int)
-data class Episode(val number: Int, val name: String, val overview: String, val still: String?, val runtime: Int?)
+data class Episode(val number: Int, val name: String, val overview: String, val still: String?, val runtime: Int?, val airDate: String? = null) {
+    /** Days until it airs (0 = today), or null once it's out or when TMDB has no date. (java.text: java.time needs Android 8.) */
+    val daysLeft: Int? get() {
+        val d = airDate?.let { runCatching { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(it) }.getOrNull() } ?: return null
+        val today = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+        return Math.round((d.time - today.timeInMillis) / 86_400_000.0).toInt().takeIf { it >= 0 }
+    }
+    /** "Out today", "Out tomorrow · 30 Dec" or "Out in 19 days · 17 Jan" for an episode that isn't out yet. */
+    val comingLabel: String? get() = daysLeft?.let { d ->
+        val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(airDate!!)!!)
+        when (d) { 0 -> "Out today"; 1 -> "Out tomorrow  ·  $day"; else -> "Out in $d days  ·  $day" }
+    }
+}
 
 data class Person(val id: Int, val name: String, val role: String, val photo: String?)
 
@@ -430,6 +442,7 @@ object Tmdb {
             Episode(
                 it.optInt("episode_number"), it.optString("name"), it.optString("overview"),
                 it.optString("still_path").takeIf { p -> p.startsWith("/") }, it.optInt("runtime").takeIf { r -> r > 0 },
+                it.optString("air_date").takeIf { d -> d.length == 10 },
             )
         }
     }
