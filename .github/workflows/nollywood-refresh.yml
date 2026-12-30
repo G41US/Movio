@@ -1,0 +1,48 @@
+name: Refresh Nollywood
+on:
+  schedule:
+    - cron: '12,42 0-2,4-23 * * *'
+    - cron: '42 3 * * *'
+    - cron: '12 3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/nollywood.py', 'app/src/main/assets/nollywood-seed.json', '.github/workflows/nollywood-refresh.yml']
+permissions:
+  contents: write
+concurrency:
+  group: movio-nollywood-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare independent catalogue branch
+        run: |
+          if git ls-remote --exit-code --heads origin refs/heads/nollywood-data; then
+            git fetch --depth=1 origin refs/heads/nollywood-data
+            git worktree add --detach feed FETCH_HEAD
+          else
+            git worktree add --orphan -b nollywood-data feed
+          fi
+      - name: Discover and check movies
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -z "$YOUTUBE_API_KEY" ]; then
+            echo "::error::Set the YOUTUBE_API_KEY repository secret to enable discovery."
+            exit 1
+          fi
+          if [ "${{ github.event.schedule }}" = '12 3 * * *' ]; then export MOVIO_PAGES=5; fi
+          python tools/nollywood.py
+      - name: Publish changed data only
+        working-directory: feed
+        run: |
+          git add films.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Refresh playable Nollywood titles"
+          git push origin HEAD:refs/heads/nollywood-data

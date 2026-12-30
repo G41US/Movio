@@ -326,7 +326,40 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
         if (submitted.length < 2 && !filtering) emptyList() else Tmdb.find(submitted, Tmdb.CATS.find { it.id == cat }, year.ifEmpty { null })
     }
 
+    val nigeria = cat == "nollywood" && !Tmdb.kids
+    var library by remember { mutableStateOf(emptyList<YoutubeFilm>()) }
+    var selected by remember { mutableStateOf<YoutubeFilm?>(null) }
+    val prefs = remember(context) { nigeriaPrefs(context) }
+    var shelf by rememberSaveable(cat) { mutableStateOf("Latest") }
+    var pick by rememberSaveable(shelf) { mutableStateOf("") }
+    var revision by remember { mutableStateOf(0) }
+    if (nigeria) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            revision++
+            onPauseOrDispose { }
+        }
+        LaunchedEffect(Unit) {
+            library = NigerianMovies.local(context)
+            while (true) {
+                NigerianMovies.refresh(context)?.let { library = it }
+                delay(1800000L)
+            }
+        }
+        selected?.let { film -> FilmDialog(film, library, { selected = it }, { revision++ }) { selected = null } }
+    }
+    val films = remember(nigeria, library, submitted, year, shelf, pick, revision) {
+        if (nigeria) browseFilms(library.filter { it.matches(submitted, year) }, shelf, pick, prefs) else emptyList()
+    }
+    val people = remember(library, shelf) {
+        when (shelf) {
+            "Actors" -> library.flatMap { it.cast.split(", ") }
+            "Studios" -> library.map { it.channel }
+            else -> emptyList()
+        }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    }
+    val matched = remember(films) { films.map { it.tmdbId }.filter { it > 0 }.toSet() }
     val tv2 = rememberLazyGridState()
+    LaunchedEffect(cat, year, submitted, shelf, pick) { if (nigeria) tv2.scrollToItem(0) }
     val tvBar = LocalTopBar.current
     LazyVerticalGrid(
         GridCells.Adaptive(if (LocalTv.current) TvCard - 16.dp else if (LocalWide.current) 200.dp else 108.dp), Modifier.fillMaxSize().dpadScroll(tv2), state = tv2,
@@ -369,7 +402,7 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
                 }
             }
         }
-        if (query.isBlank() && store.searches.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (!nigeria && query.isBlank() && store.searches.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Recent searches", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), modifier = Modifier.weight(1f))
@@ -388,17 +421,63 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
                 }
             }
         }
-        when (val s = state) {
+        if (nigeria) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(shelves) { option -> Chip(option, shelf == option) { shelf = option } }
+                    }
+                    if (people.isNotEmpty()) androidx.compose.runtime.key(shelf) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item { Chip("All", pick.isEmpty()) { pick = "" } }
+                            items(people) { name -> Chip(name, pick == name) { pick = name } }
+                        }
+                    }
+                    if (films.isEmpty() && library.isNotEmpty()) Text("No films here yet. Try Latest or another filter.", color = Soft, style = jakarta())
+                    if (shelf == "Latest" && submitted.isBlank() && year.isEmpty() && films.isNotEmpty()) {
+                        val featured = films.take(24).maxBy { it.views }
+                        val shape = RoundedCornerShape(18.dp)
+                        Box(Modifier.fillMaxWidth().height(if (tv) 200.dp else 176.dp).focusGlow(shape).clip(shape)
+                            .background(Ink).clickable { keyboard?.hide(); selected = featured }) {
+                            AsyncImage(featured.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(Color.Transparent, Ink.copy(alpha = .95f)))))
+                            Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                                Text("FEATURED   /   YouTube", color = Color.White, style = jakarta(), fontSize = 12.sp)
+                                Text(featured.label, fontWeight = FontWeight.Bold, color = Color.White, style = jakarta(), fontSize = 22.sp, maxLines = 2)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (films.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("Nollywood on YouTube · ${films.size}", color = Color.White,
+                    style = jakarta(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+            items(films, key = { "yt-${it.id}" }) { film ->
+                NigerianPoster(film) { selected = film; keyboard?.hide() }
+            }
+        }
+        if (!nigeria || shelf == "Latest") when (val s = state) {
             Load.Loading -> if (submitted.length >= 2 || filtering) items(9) { Box(Modifier.aspectRatio(2f / 3f).shimmer()) }
-            is Load.Failed -> item(span = { GridItemSpan(maxLineSpan) }) { Failed(retry) }
+            is Load.Failed -> if (films.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Failed(retry) }
             is Load.Done -> when {
                 submitted.length < 2 && !filtering -> item(span = { GridItemSpan(maxLineSpan) }) {
                     if (store.searches.isEmpty()) Message("Find something to watch", "Movies, shows and people.")
                 }
+                s.value.isEmpty() && films.isNotEmpty() -> Unit
                 s.value.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                     Message("No results", if (filtering) "Try another year or category." else "Try a different title.")
                 }
-                else -> items(s.value, key = { it.key }) { t -> PosterCard(t, 108.dp) { if (submitted.length >= 2) store.rememberSearch(submitted); onOpen(t) } }
+                else -> {
+                    val remaining = s.value.filterNot { it.kind == Kind.MOVIE && it.id in matched }
+                    if (films.isNotEmpty() && remaining.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("More from Nigeria", color = Color.White, style = jakarta(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
+                    items(remaining, key = { it.key }) { t -> PosterCard(t, 108.dp) { if (submitted.length >= 2) store.rememberSearch(submitted); onOpen(t) } }
+                }
             }
         }
     }
@@ -1131,4 +1210,72 @@ internal fun Modifier.bleed(start: Dp, end: Dp) = layout { m, c ->
     val s = start.roundToPx(); val extra = s + end.roundToPx()
     val p = m.measure(c.copy(minWidth = c.minWidth + extra, maxWidth = c.maxWidth + extra))
     layout(c.maxWidth, p.height) { p.place(-s, 0) }
+}
+
+@Composable
+private fun NigerianPoster(film: YoutubeFilm, open: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().focusGlow(shape).clip(shape).background(Glass).clickable(onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Ink), contentAlignment = Alignment.Center) {
+            if (film.poster.isBlank()) {
+                Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Violet.copy(alpha = .35f), Ink))), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("YouTube", color = Soft, style = jakarta(), fontSize = 11.sp)
+                    AsyncImage(film.thumbnail, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
+                    androidx.compose.material3.Text(film.title, Modifier.padding(8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = Soft, style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            } else AsyncImage(if (film.poster.startsWith("https://")) film.poster else Tmdb.img(film.poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        androidx.compose.material3.Text(if (film.poster.isBlank() && film.part == 0) film.channel else film.label, Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+            color = Color.White, style = jakarta(), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun FilmDialog(film: YoutubeFilm, library: List<YoutubeFilm>, choose: (YoutubeFilm) -> Unit, changed: () -> Unit, close: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(context) { nigeriaPrefs(context) }
+    var fav by remember(film.id) { mutableStateOf(prefs.getBoolean("fav-" + film.id, false)) }
+    val parts = remember(film, library) { library.filter { it.part > 0 && it.series == film.series }.sortedBy { it.part } }
+    val related = remember(film, library) {
+        library.filter { it.id != film.id && it.series != film.series && it.part <= 1 }
+            .sortedByDescending { (if (it.channel == film.channel) 3 else 0) +
+                (if (it.group == film.group) 1 else 0) + it.tags.count { t -> t in film.tags } }.take(4)
+    }
+    androidx.compose.runtime.key(film.id) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink)
+            .verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.Text(film.label, color = Color.White, fontSize = 21.sp,
+                fontWeight = FontWeight.Bold, style = jakarta())
+            androidx.compose.material3.Text("YouTube · ${film.channel}", color = Soft, style = jakarta())
+            val info = listOfNotNull(
+                if (film.release.isNotBlank()) "Released ${film.release}" else film.date.takeIf { it.isNotBlank() }?.let { "Uploaded $it" },
+                film.rating.takeIf { it.isNotBlank() }?.let { "TMDB $it/10" }
+            ).joinToString("  ·  ")
+            if (info.isNotEmpty()) androidx.compose.material3.Text(info, color = Soft, style = jakarta())
+            PrimaryButton(if (prefs.getInt("pos-" + film.id, 0) > 0) "Resume" else "Play", R.drawable.ic_play_fill, Modifier.fillMaxWidth().tvFirstFocus(film.id)) {
+                context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java).putExtra("video", film.id))
+            }
+            Chip(if (fav) "Remove from favourites" else "Add to favourites", fav) {
+                fav = !fav
+                prefs.edit().putBoolean("fav-" + film.id, fav).apply()
+                changed()
+            }
+            if (parts.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(parts) { part -> Chip("Part " + part.part, part.id == film.id) { choose(part) } }
+            }
+            if (film.overview.isNotBlank()) androidx.compose.material3.Text(film.overview, color = Color.White, style = jakarta())
+            if (film.cast.isNotBlank()) androidx.compose.material3.Text("Cast · ${film.cast}", color = Soft, style = jakarta())
+            if (related.isNotEmpty()) {
+                Text("Watch next", color = Color.White, style = jakarta(), fontWeight = FontWeight.Bold)
+                related.forEach { next -> Chip(next.label.take(36), false) { choose(next) } }
+            }
+            GhostButton("Close", R.drawable.ic_close, onClick = close)
+        }
+        }
+    }
 }

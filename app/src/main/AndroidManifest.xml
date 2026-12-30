@@ -44,6 +44,13 @@
             android:resizeableActivity="true" />
 
         <activity
+            android:name=".YoutubeMovieActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Player"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
+
+        <activity
             android:name=".LivePlayerActivity"
             android:exported="false"
             android:theme="@style/Theme.Player"

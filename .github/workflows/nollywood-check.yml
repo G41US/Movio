@@ -1,0 +1,61 @@
+name: Nollywood Android check
+on:
+  push:
+    branches: [feature/nollywood-youtube]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: "!contains(github.event.head_commit.message, '[web-only]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate catalogue and discovery
+        run: python -m unittest discover -s tools -p test_nollywood.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: gradle --no-daemon :app:assembleDebug
+  discovery:
+    if: "!contains(github.event.head_commit.message, '[ui]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check live channel coverage without publishing
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          python - <<'PY'
+          import collections, json, os, sys
+          sys.path.insert(0, 'tools')
+          import nollywood as n
+          if not os.getenv('YOUTUBE_API_KEY'):
+              sys.exit('YOUTUBE_API_KEY missing')
+          seeds = json.loads(n.SEED.read_text())
+          os.environ['MOVIO_MATCH_LIMIT']='60'
+          rows = n.build(seeds, [])
+          print('Channels with eligible uploads:', len({r['channelId'] for r in rows}))
+          print('Groups:', dict(collections.Counter(x['group'] for x in rows)))
+          print('Eligible seed videos:', len({s['id'] for s in seeds} & {r['id'] for r in rows}))
+          print('TMDB matches:',sum(bool(r.get('tmdbId')) for r in rows))
+          print('Part uploads:',sum(bool(r.get('part')) for r in rows))
+          print('Actor credits:',sum(bool(r.get('cast')) for r in rows))
+          PY
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --check web/app.js && node --check web/nollywood.js
+      - run: python -m pip install playwright==1.55.0
+      - run: python tools/nollywood_browser.py
