@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const code=fs.readFileSync('web/app.js','utf8');
 const ctx=vm.createContext({srcStats:{Club:{ok:90,bad:0}},AbortController,clearTimeout,setTimeout,EMBED:{},sleep:async()=>{}});
-for(const name of ['rankSources','firstReady','lookup','shown','OWN','isRecentFilm','playbackOrder']){
+for(const name of ['rankSources','firstReady','viaHelper','lookup','shown','OWN','isRecentFilm','playbackOrder']){
   const section=code.match(new RegExp('^(?:(?:async )?function '+name+'[(][^]*?^}|const '+name+' = .*?$)','m'));
   assert.ok(section,name);
   vm.runInContext(section[0],ctx);
@@ -30,3 +30,18 @@ assert.equal(await ctx.firstReady(old),null);
 ctx.P={...old,source:'Nova'};
 assert.equal(await ctx.firstReady(ctx.P),null);
 console.log('Playback routing checks passed');
+
+let resolve;
+const delayed = new Promise(done => { resolve = done; });
+const calls=[];
+Object.assign(ctx, {finding(){}, footer(){}, play(url){calls.push(url)}, next(){calls.push("next")}});
+ctx.P={t:{kind:'movie',id:1},source:'Main',pre:{Main:delayed},request:{}};
+const pending=ctx.viaHelper(ctx.P.request);
+ctx.P.request={};
+resolve({ok:true,url:'old'});
+await pending;
+assert.deepEqual(calls,[]);
+ctx.P.pre.Main=Promise.resolve({ok:true,url:'current'});
+await ctx.viaHelper(ctx.P.request);
+assert.deepEqual(calls,['current']);
+console.log('Late completion checks passed');

@@ -1409,12 +1409,13 @@ async function start(name, auto = true) {
   const me = P;
   if (!me || !me.order.includes(name)) return;
   savePlayer();
+  me.request = {}; me.playing = false; me.recoveries = 0;
   me.source = name; me.auto = auto; me.tried.add(name); me.video = null; me.emb = null; me.direct = null;
   if (PARTY && !auto) TG.source(name);   // picking a source by hand in a party moves everyone to it
   footer();
   if (EMBED[name]) return embed(name);
   if (!canHls()) return next();
-  return viaHelper(name.toLowerCase());
+  return viaHelper(me.request);
 }
 
 /** Prime, Swift, VIP: the site's own player inside Movio's page, with its controls (it refuses to run boxed in, so its ad tabs can open). */
@@ -1551,13 +1552,13 @@ function embedCues(x) {
 }
 
 /** Streams, played through the helper so they play here in Movio's own player (no ads). */
-async function viaHelper(src) {
+async function viaHelper(request) {
   const me = P;
   finding("Finding the best stream");
   try {
     const path = me.t.kind === "tv" ? `tv/${me.t.id}/${me.s}/${me.e}` : `movie/${me.t.id}`;
     const o = (await (me.pre[me.source] || lookup(helperUrl(me.source, path)))) || {};
-    if (me !== P || me.dead) return;
+    if (me !== P || me.dead || request !== me.request) return;
     if (!o.ok || !o.url) { if (o.ok === false) srcResult(me.source, false); return next(); }
     // A plain video file (Nova's MovieBox copies) can also be saved: the footer gets a Download button.
     me.direct = o.direct || null; footer();
@@ -1565,7 +1566,7 @@ async function viaHelper(src) {
     // The source's own subtitles join the list that's already loading.
     const own = (o.tracks || []).map((t, i) => ({ url: t.file, lang: /eng|english/i.test(t.label) ? "en" : "und", label: (t.label || "Subtitles") + " · " + me.source }));
     if (own.length) loadSubtitles(null, own, true);
-  } catch { if (me === P) next(); }
+  } catch { if (me === P && !me.dead && request === me.request) next(); }
 }
 
 async function partySubs(path) {
@@ -1598,6 +1599,7 @@ function play(url) {
   setSideways(touch);  // phones always watch sideways (turned for you if the phone is held upright)
   const v = st.querySelector("video");
   me.video = v;
+  const active = () => me === P && !me.dead && me.video === v;
   if (PARTY) TG.attach(me);
   // Switching source (or a new try) makes a new video: give it the subtitles already loaded.
   me.tracks.forEach((x) => { x.node = null; if (x.text) build(x); });
@@ -1615,7 +1617,8 @@ function play(url) {
     const h = new Hls({ maxBufferLength: 60 });
     me.hls = h;
     h.on(Hls.Events.ERROR, (_, d) => {
-      if (d.fatal && me.source === "Amber") report("hls " + d.type + " " + d.details + " " + (d.response?.code ?? "") + " " + String(d.url || d.frag?.url || "").slice(0, 200));
+      if (!active()) return;
+      if (d.fatal && me.source === "Amber") report("hls " + d.type + " " + d.details + " " + (d.response?.code ?? ""));
       // A picture error gets two tries at recovering, then the next source (no endless restarting).
       if (d.fatal) { if (d.type === "mediaError" && (me.recoveries = (me.recoveries || 0) + 1) <= 2) h.recoverMediaError(); else fail(); }
     });
@@ -1626,12 +1629,12 @@ function play(url) {
   // Amber is new: why it fails on a viewer's device is noted, to fix it (its links can't be tested from a server).
   const report = (why) => fetch(`${HELPER}/diag`, { method: "POST", body: JSON.stringify({ p: "web", src: me.source, title: me.t.name, stage: "amber", err: navigator.userAgent.slice(13, 70) + " | " + why }) }).catch(() => {});
   let ok = false, lastSave = 0;
-  const fail = () => { if (me === P && !ok) { me.video = null; srcResult(me.source, false); next(); } };
+  const fail = () => { if (active() && !ok) { me.video = null; srcResult(me.source, false); next(); } };
   // A stream that hasn't started within 15 s is skipped.
-  const timer = setTimeout(() => { if (me.source === "Amber" && !ok) report("no start in 15 s"); fail(); }, 15000);
-  v.addEventListener("playing", () => { if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); } me.playing = true; }, { once: true });
+  const timer = setTimeout(() => { if (!active()) return; if (me.source === "Amber" && !ok) report("no start in 15 s"); fail(); }, 15000);
+  v.addEventListener("playing", () => { if (!active()) return; if (!me.counted) { me.counted = true; stat("play", me.t, me.genres || []); } me.playing = true; }, { once: true });
   let recovered = false;
-  v.addEventListener("error", () => {
+  v.addEventListener("error", () => { if (!active()) return;
     if (me.source === "Amber" && !ok) report("video error " + (v.error?.code ?? "") + " " + (v.error?.message || ""));
     clearTimeout(timer);
     // A hiccup mid-film: let hls.js try to recover once before moving to another source.
@@ -1639,7 +1642,7 @@ function play(url) {
     if (ok) { ok = false; }
     fail();
   });
-  v.addEventListener("loadedmetadata", () => {
+  v.addEventListener("loadedmetadata", () => { if (!active()) return;
     clearTimeout(timer);
     if (me.source === "Amber") {
       report(`metadata ${Math.round(v.duration)}s ${v.videoWidth}x${v.videoHeight} paused=${v.paused} native=${!me.hls}`);
@@ -1654,14 +1657,14 @@ function play(url) {
     if (saved && saved[0] > 30 && saved[0] < v.duration - 60) v.currentTime = saved[0];
     v.play().catch(() => {});
   });
-  v.addEventListener("timeupdate", () => {
+  v.addEventListener("timeupdate", () => { if (!active()) return;
     if (Date.now() - lastSave > 5000) { lastSave = Date.now(); savePlayer(); }
     // Near the end of an episode, get the next one ready (its streams and subtitles), so it starts at once.
     if (me.t.kind === "tv" && !me.aheadDone && v.duration > 300 && v.currentTime > v.duration * 0.75) { me.aheadDone = true; prepareNext(me); }
     footerSkip();
     upNext(me);
   });
-  v.addEventListener("pause", savePlayer);
+  v.addEventListener("pause", () => { if (active()) savePlayer(); });
   // iPhone's own full screen player can't see Movio's subtitle layer, so it shows the chosen track itself.
   v.addEventListener("webkitbeginfullscreen", () => P?.sub?.node && (P.sub.node.track.mode = "showing"));
   v.addEventListener("webkitendfullscreen", () => P?.tracks.forEach((y) => y.node && (y.node.track.mode = "hidden")));
@@ -1680,7 +1683,7 @@ function play(url) {
     const on = [...v.textTracks].find((t) => t.mode === "showing");
     if (on) pickSub(P.tracks.find((y) => y.node?.track === on) || null);
   });
-  v.addEventListener("ended", () => { savePlayer(); if (me.t.kind === "tv") nextEpisode(); });
+  v.addEventListener("ended", () => { if (!active()) return; savePlayer(); if (me.t.kind === "tv") nextEpisode(); });
 }
 
 let ahead = null; // the next episode, made ready while this one plays
