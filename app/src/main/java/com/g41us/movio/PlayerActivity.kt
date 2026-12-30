@@ -224,8 +224,9 @@ class PlayerActivity : ComponentActivity() {
     }
     /** Next episode starts on the source that's playing this one (it has the show), else the usual first. */
     private val keepSource get() = party?.st?.src?.takeIf { it.isNotBlank() } ?: source.name.takeIf { it in Source.HELPED && sourceIndex !in failedSources } ?: firstSource
-    private val year get() = title?.year ?: intent.getStringExtra("year")
     private val firstSource get() = intent.getStringExtra("source") ?: Sources.lead(kind, year, isAnime)
+    private val year get() = title?.year ?: intent.getStringExtra("year")
+
     /** Anime (per Movio's helper): starts on Wave, AnimeWave's source. */
     private var isAnime = false
     /** AniList id and episode for [season]/[episode] from Movio's helper, or null when it isn't anime. */
@@ -274,34 +275,12 @@ class PlayerActivity : ComponentActivity() {
         offlineId = intent.getStringExtra("offline")
         subSizeState = store.subSize; subStyleState = store.subStyle; subColorState = store.subColor; art = intent.getStringExtra("art")
         if (kind == Kind.TV) lifecycleScope.launch { loadEpisodeInfo() }
-        loadRuntime()
+        if (!intent.getBooleanExtra("demo", false)) loadRuntime()
 
-        // Our audio tap (for lining up subtitles) goes first in the audio chain.
-        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink? =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(androidx.media3.exoplayer.audio.TeeAudioProcessor(speech)))
-                    .build()
-        }.setEnableDecoderFallback(true)
-        // Start as soon as ~1 s is buffered instead of 2.5 s.
-        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build()
-        exo = ExoPlayer.Builder(this, renderers).setLoadControl(load).build().apply {
-            playWhenReady = true
-            addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
-                override fun onPlayerError(error: PlaybackException) {
-                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, if (viaChrome) "start (chrome engine)" else "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
-                    onStreamFailed()
-                }
-                override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-                    if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) speech.seeked(new.positionMs)
-                    if (reason == Player.DISCONTINUITY_REASON_SEEK) { learnIntro(old.positionMs, new.positionMs); partyMine("seek") }
-                }
-                override fun onAudioSessionIdChanged(audioSessionId: Int) { applyNight() }
-                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { pickOwnSubtitle(tracks) }
-            })
-        }
+        plan = PlaybackSettings.cached(this)
+        cap = prefs.getInt("maxVideoHeight", 0)
+        exo = createPlayer()
+        applyLowData()
 
         intent.getStringExtra("party")?.takeIf { it.length == 4 }?.let { startParty(it, intent.getBooleanExtra("host", false)) }
         // Movio's player shares the page's cookies, both ways, like the page's own player would.
@@ -320,13 +299,7 @@ class PlayerActivity : ComponentActivity() {
         }
         // Registered after PlayerView's own listener, so this filtered set is what shows:
         // drops lines that are ads baked into subtitle files ("Visit xyz.ru to watch…").
-        exo.addListener(object : Player.Listener {
-            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
-                // Movio draws external subtitles itself (so their timing can be fixed live); stream ones pass through.
-                if (ownCues != null) { shownCues = null; renderOwnSubs() }
-                else playerView.subtitleView?.setCues(cueGroup.cues.filterNot { c -> c.text?.let { SubAd.containsMatchIn(it) } == true })
-            }
-        })
+        attachPlayer(exo)
         lifecycleScope.launch { while (true) { kotlinx.coroutines.delay(100); speech.clock = active.currentPosition; renderOwnSubs() } }
         nightOn = prefs.getBoolean("night", false); applyNight()
         // A stream that stops loading without an error: after 20 s stuck, recover like a failure.
@@ -370,11 +343,13 @@ class PlayerActivity : ComponentActivity() {
         val off = offlineId
         if (intent.getBooleanExtra("demo", false)) { demo = true; phase = Phase.NATIVE; playerView.visibility = View.VISIBLE } else
         if (off != null) playOffline(off) else {
-            val t = title
-            // New films start on Club (proper HD copies), everything else on Main; the other one next, then the backups.
+            // Give a fresh source order a short head start. A slow refresh can still help retries.
             if (!intent.getBooleanExtra("demo_slow", false)) lifecycleScope.launch {
+                val generation = attempt
+                val refresh = launch { plan = PlaybackSettings.refresh(applicationContext) }
                 isAnime = animeRef(season, episode) != null
-                start(Sources.index(firstSource), automatic = true)
+                kotlinx.coroutines.withTimeoutOrNull(250L) { refresh.join() }
+                if (generation == attempt) startAutomatic()
             }
         }
         lifecycleScope.launch { while (true) { refreshDownloadLabel(); prepareNext(); pagePlayer?.setSubs(allSubs, I18n.subLang); kotlinx.coroutines.delay(2000) } }
@@ -401,7 +376,13 @@ class PlayerActivity : ComponentActivity() {
                     @Suppress("UNUSED_VARIABLE") val rev = partyRev
                     val blocking = party?.let { p -> (partyHost && !partyStarted) || (p.others.any { it.waiting } && (p.st?.playing == true || p.st?.held == true)) } == true
                     // (TV: while the source list is open the controls step aside, so the remote stays in the list.)
-                    if (!blocking && !(tvDevice && sourcesOpen)) PlayerControls(exo, host, controlsVisible) { controlsVisible = it; placeSubtitles() }
+                    if (!blocking && !(tvDevice && sourcesOpen)) androidx.compose.runtime.key(playerRevision) { PlayerControls(exo, host, controlsVisible) { controlsVisible = it; placeSubtitles() } }
+                    switching?.let { target ->
+                        Text("Checking $target…  Cancel", color = Color.White,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+                                .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(10.dp))
+                                .clickable { cancelStandby() }.padding(10.dp))
+                    }
                     party?.let { PartyLayer(it) }
                     if (resumedAt > 0) Row(
                         Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(start = 24.dp, bottom = if (controlsVisible) 112.dp else 28.dp)
@@ -440,7 +421,7 @@ class PlayerActivity : ComponentActivity() {
                 ) {
                     if (phase == Phase.FAILED) {
                         Message("Can't play right now", "None of the sources could play this. Check your connection or pick a source.", "Try again") {
-                            failedSources.clear(); autoTried = 0; start(Sources.fallbackOrder.first(), automatic = true)
+                            failedSources.clear(); autoTried = 0; startAutomatic()
                         }
                     } else {
                         Text(label, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, style = jakarta(),
@@ -499,19 +480,39 @@ class PlayerActivity : ComponentActivity() {
                 GlassIcon(R.drawable.ic_close, size = 34.dp) { sourcesOpen = false }
             }
             Spacer(Modifier.height(4.dp))
-            Text("If one doesn't play, try another.", color = Muted, fontSize = 12.sp, style = jakarta())
+            Text(if (phase == Phase.NATIVE && videoHeight > 0) "Playing at ${videoHeight}p · Quality limit" else "Native video quality limit", color = Muted, fontSize = 12.sp, style = jakarta())
+            Row {
+                listOf(0, 480, 720, 1080).forEach { height ->
+                    Text(if (height == 0) "Auto" else "${height}p", color = if (cap == height) Color(0xFF5EE6A8) else Color.White,
+                        fontSize = 13.sp, modifier = Modifier.playerGlow(RoundedCornerShape(8.dp), grow = false)
+                            .clickable {
+                                cap = height
+                                prefs.edit().putInt("maxVideoHeight", height).apply()
+                                applyLowData()
+                            }.padding(8.dp))
+                }
+            }
+            val mirrors = if (phase == Phase.NATIVE && party == null && offlineId == null)
+                candidates.filter { it.url != trying?.url && it.url !in rejected } else emptyList()
             Spacer(Modifier.height(10.dp))
             // In the order Movio tries them, then any other sources you can pick.
-            val shown = remember(sourceIndex) {
-                (Sources.order(kind, year, isAnime).map { Sources.index(it) } + Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }).distinct()
+            val shown = remember(sourceIndex, plan, season, episode) {
+                val listed = Sources.order(kind, year, isAnime).map { Sources.index(it) } +
+                    Sources.all.indices.filter { !Sources.all[it].hidden || it == sourceIndex }
+                (order().filter { it in listed } + listed).distinct()
             }
             val at = shown.indexOf(sourceIndex).coerceAtLeast(0)
-            val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 2).coerceAtLeast(0))
+            val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at + mirrors.size - 2).coerceAtLeast(0))
             val pick = remember { androidx.compose.ui.focus.FocusRequester() }
             // Remote: start on the source that's playing now (a few tries: the list may still be sliding in).
             val hostView = androidx.compose.ui.platform.LocalView.current
             LaunchedEffect(Unit) { if (tvDevice) { webView.clearFocus(); repeat(8) { kotlinx.coroutines.delay(120); hostView.requestFocus(); if (runCatching { pick.requestFocus() }.isSuccess && hostView.hasFocus()) return@LaunchedEffect } } }
             LazyColumn(state = list) {
+                itemsIndexed(mirrors) { k, stream ->
+                    Text("${source.name} · Backup ${k + 1}", color = Color.White,
+                        modifier = Modifier.fillMaxWidth().playerGlow(RoundedCornerShape(10.dp), grow = false)
+                            .clickable { choose(sourceIndex, stream) }.padding(12.dp))
+                }
                 itemsIndexed(shown) { k, i -> run {
                     val s = Sources.all[i]
                     val selected = k == at
@@ -521,7 +522,7 @@ class PlayerActivity : ComponentActivity() {
                             .playerGlow(RoundedCornerShape(12.dp), grow = false).clip(RoundedCornerShape(12.dp))
                             .background(if (selected) Violet.copy(alpha = .28f) else Color.Transparent)
                             .border(1.dp, if (selected) Violet.copy(alpha = .6f) else Color.Transparent, RoundedCornerShape(12.dp))
-                            .clickable { sourcesOpen = false; start(i, automatic = false) }
+                            .clickable { chooseSource(i) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -529,7 +530,8 @@ class PlayerActivity : ComponentActivity() {
                             Text(s.name, color = Color.White, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, style = jakarta())
                             when {
                                 i in failedSources -> Text("Didn't play this title", color = Pink.copy(alpha = .8f), fontSize = 11.sp, style = jakarta())
-                                s.web -> Text("Web player", color = Muted, fontSize = 11.sp, style = jakarta())
+                                s.name in plan.disabled -> Text("Manual only", color = Muted, fontSize = 11.sp)
+                                s.web || s.name in PAGE_PLAYED -> Text("Web player", color = Muted, fontSize = 11.sp, style = jakarta())
                                 else -> Text("Movio player", color = Color(0xFF5EE6A8), fontSize = 11.sp, style = jakarta())
                             }
                         }
@@ -546,8 +548,202 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- Sources ----------
 
-    /** Play from source [index]. Automatic starts move on to the next source by themselves. */
+    private fun createPlayer(): ExoPlayer {
+        // Our audio tap (for lining up subtitles) goes first in the audio chain.
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink? =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(androidx.media3.exoplayer.audio.TeeAudioProcessor(speech)))
+                    .build()
+        }.setEnableDecoderFallback(true)
+        // Start as soon as ~1 s is buffered instead of 2.5 s.
+        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build()
+        return ExoPlayer.Builder(this, renderers).setLoadControl(load).build()
+    }
+
+    private fun attachPlayer(owner: ExoPlayer) {
+        owner.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) { if (owner !== exo) return; if (state == Player.STATE_READY) onReady(); partyBuffering(state) }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { partyMine(if (playWhenReady) "play" else "pause") }
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { if (owner === exo) videoHeight = videoSize.height }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (owner !== exo) return
+                    if (phase != Phase.NATIVE) Ping.problem(this@PlayerActivity, source.name, name, if (viaChrome) "start (chrome engine)" else "start", trying?.url, error, SystemClock.uptimeMillis() - startedAt)
+                    onStreamFailed()
+                }
+                override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) speech.seeked(new.positionMs)
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) { learnIntro(old.positionMs, new.positionMs); partyMine("seek") }
+                }
+                override fun onAudioSessionIdChanged(audioSessionId: Int) { applyNight() }
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { pickOwnSubtitle(tracks) }
+            })
+        owner.addListener(object : Player.Listener {
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                // Movio draws external subtitles itself (so their timing can be fixed live); stream ones pass through.
+                if (ownCues != null) { shownCues = null; renderOwnSubs() }
+                else playerView.subtitleView?.setCues(cueGroup.cues.filterNot { c -> c.text?.let { SubAd.containsMatchIn(it) } == true })
+            }
+        })
+    }
+
+    private var standbyJob: Job? = null
+    private var switching by mutableStateOf<String?>(null)
+    private var playerRevision by mutableIntStateOf(0)
+    private var videoHeight by mutableIntStateOf(0)
+    private var cap by mutableIntStateOf(0)
+    private var resumePoint: ResumePoint? = null
+    private var plan by mutableStateOf(SourcePlan())
+
+    private fun cancelStandby() {
+        standbyJob?.cancel()
+        standbyJob = null
+        switching = null
+    }
+
+    internal fun chooseSource(index: Int) = choose(index, null)
+
+    private fun choose(index: Int, mirror: Stream?) {
+        sourcesOpen = false
+        cancelStandby()
+        if (phase == Phase.NATIVE && index == sourceIndex && mirror == null) return
+        val target = Sources.all[index]
+        val cached = if (mirror == null) savedLink(index) else null
+        if (phase != Phase.NATIVE || party != null || offlineId != null ||
+            (mirror == null && cached == null && target.name !in Source.HELPED)) {
+            start(index, automatic = false)
+            return
+        }
+        val generation = attempt
+        val item = posKey()
+        val begun = SystemClock.uptimeMillis()
+        switching = target.name
+        standbyJob = lifecycleScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                val options = mutableListOf<Pair<Stream, List<Subtitle>>>()
+                if (mirror != null) options.add(mirror to subtitleTracks)
+                else if (cached != null) options.add(cached)
+                // A stale saved link gets one fresh lookup while the original keeps playing.
+                var lookup = mirror == null && target.name in Source.HELPED
+                val seen = mutableSetOf<String>()
+                while (options.isNotEmpty() || lookup) {
+                    if (options.isEmpty()) {
+                        lookup = false
+                        val play = Source.takeWarm(target.name, kind, id, season, episode)
+                            ?: Source.viaHelper(target.name, kind, id, season, episode) ?: break
+                        for (choice in play.variants()) options.add(choice to play.subtitles)
+                    }
+                    val (stream, subs) = options.removeAt(0)
+                    if (!seen.add(stream.url)) continue
+                    val tracks = (subs + subtitleTracks).distinctBy { it.url }
+                    val media = prepareMedia(stream, target, tracks, emptyList())
+                    val standby = createPlayer()
+                    var adopted = false
+                    try {
+                        standby.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().clearOverrides().build()
+                        if (!standby.prepareReplacement(media.source, exo.currentPosition, runtimeMs)) continue
+                        if (generation != attempt || phase != Phase.NATIVE || item != posKey() || party != null ||
+                            isFinishing || isDestroyed || !matchesRuntime(standby.duration, runtimeMs)) return@launch
+                        val previous = exo
+                        val point = ResumePoint(item, previous.currentPosition, previous.playWhenReady)
+                        savePosition()
+                        attempt++
+                        resolveJob?.cancel()
+                        subtitleJob?.cancel()
+                        if (index != sourceIndex) {
+                            candidates.clear()
+                            candidates.addAll(options.map { it.first })
+                            rejected.clear()
+                            pageSubs.clear()
+                        }
+                        if (candidates.none { it.url == stream.url }) candidates.add(stream)
+                        rejected.remove(stream.url)
+                        sourceIndex = index
+                        trying = stream
+                        fromCache = false
+                        subtitleTracks = tracks
+                        startedAt = begun
+                        auto = false
+                        autoTried = 0
+                        phase = Phase.FINDING
+                        resumePoint = point
+                        exo = standby
+                        adopted = true
+                        playerView.player = standby
+                        attachPlayer(standby)
+                        playerRevision++
+                        activateMedia(stream, media)
+                        standby.syncReplacement(previous)
+                        previous.release()
+                        applyLowData()
+                        applyNight()
+                        videoHeight = standby.videoSize.height
+                        pickOwnSubtitle(standby.currentTracks)
+                        if (standby.playbackState == Player.STATE_READY) onReady()
+                        return@launch
+                    } finally {
+                        if (!adopted) standby.release()
+                    }
+                }
+                if (generation == attempt) {
+                    if (mirror == null) {
+                        failedSources.add(index)
+                        PlaybackSettings.health.failure(target.name, item, SystemClock.elapsedRealtime())
+                    } else rejected.add(mirror.url)
+                    Toast.makeText(this@PlayerActivity, "Switch failed. Keeping the current video.", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == attempt) Toast.makeText(this@PlayerActivity, "Could not prepare this source", Toast.LENGTH_SHORT).show()
+                else throw e
+            } finally {
+                if (standbyJob == coroutineContext[Job]) switching = null
+            }
+        }
+        standbyJob?.start()
+    }
+
+    private fun Playable.variants(): List<Stream> =
+        (listOf(MediaOption(url, headers)) + alternatives).distinctBy { it.url }
+            .map { Stream(it.url, it.headers, hls = !it.url.endsWith("#mp4") && !it.url.substringBefore('?').endsWith(".mp4", true)) }
+
+    private fun playOptions(p: Playable) {
+        val options = p.variants()
+        candidates.addAll(options)
+        trying = options.first()
+        play(options.first())
+    }
+
+    private fun rememberSource() {
+        if (offlineId == null && party == null && !demo)
+            prefs.edit().putString("working:" + posKey(), source.name).apply()
+    }
+
+    private fun startAutomatic(preferred: String? = null, save: Boolean = true) {
+        val explicit = party?.st?.src?.takeIf { it.isNotBlank() }
+        val options = order()
+        val next = explicit?.let { Sources.index(it) }
+            ?: options.firstOrNull { Sources.all[it].name == preferred && preferred !in PlaybackSettings.health.cooling(SystemClock.elapsedRealtime()) }
+            ?: options.firstOrNull()
+        if (next == null) {
+            cancelStandby()
+            exo.stop()
+            phase = Phase.FAILED
+            return
+        }
+        start(next, automatic = true, save = save)
+    }
+
     private fun start(index: Int, automatic: Boolean, save: Boolean = true, useCache: Boolean = true) {
+        cancelStandby()
+        if (!save && resumePoint?.key != posKey()) resumePoint = null
+        if (save && party == null && offlineId == null && (phase == Phase.NATIVE || pagePlayer != null)) {
+            resumePoint = ResumePoint(posKey(), active.currentPosition, active.playWhenReady)
+        }
+        videoHeight = 0
+        recoveringBackup = false
+        refusals = 0
         cacheAllowed = useCache
         // Only save when staying on the same episode (e.g. switching source); episode changes save before moving.
         if (save && (phase == Phase.NATIVE || pagePlayer != null)) savePosition()
@@ -593,6 +789,7 @@ class PlayerActivity : ComponentActivity() {
             fromCache = true
             if (subtitleTracks.isEmpty()) subtitleTracks = subs
             status = "Resuming"
+            candidates.add(st)
             trying = st
             play(st)
             return
@@ -607,9 +804,8 @@ class PlayerActivity : ComponentActivity() {
                 ?: Source.takeWarm(source.name, kind, id, season, episode))?.let { p ->
                 preloaded = null
                 subtitleTracks = (p.subtitles + subtitleTracks).distinctBy { it.url }
-                trying = Stream(p.url, p.headers, hls = !p.url.endsWith("#mp4"))
                 status = "Next episode"
-                play(trying!!)
+                playOptions(p)
                 return
             }
             resolveJob = lifecycleScope.launch {
@@ -617,8 +813,7 @@ class PlayerActivity : ComponentActivity() {
                 if (token != attempt) return@launch
                 if (p == null) { sourceFailed(); return@launch }
                 subtitleTracks = (p.subtitles + subtitleTracks).distinctBy { it.url }
-                trying = Stream(p.url, p.headers, hls = !p.url.endsWith("#mp4"))
-                play(trying!!)
+                playOptions(p)
             }
             return
         }
@@ -630,8 +825,7 @@ class PlayerActivity : ComponentActivity() {
                     val p = Source.resolve(kind, id, season, episode)
                     if (token != attempt) return@launch
                     subtitleTracks = (p.subtitles + subtitleTracks).distinctBy { it.url }
-                    trying = Stream(p.url, p.headers, hls = !p.url.endsWith("#mp4"))
-                    play(trying!!)
+                    playOptions(p)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     if (token == attempt) sourceFailed()
@@ -675,13 +869,14 @@ class PlayerActivity : ComponentActivity() {
     /** This source couldn't play: try the next one, or show its page when it was picked by hand. */
     private fun sourceFailed() {
         failedSources.add(sourceIndex)
+        if (offlineId == null && party == null) PlaybackSettings.health.failure(source.name, posKey(), SystemClock.elapsedRealtime())
         score(sourceIndex, 30_000)
         // A helper source that doesn't have this title: move on by itself, even if it's the one you picked.
         if (!auto && source.name in Source.HELPED) {
             Toast.makeText(this, tf("{1} doesn't have this one. Trying another source…", source.name), Toast.LENGTH_SHORT).show()
             auto = true; autoTried = 0
         }
-        if (auto && autoTried < 9) {
+        if (auto) {
             autoTried++
             val next = order().firstOrNull { it !in failedSources }
             if (next != null) { start(next, automatic = true); return }
@@ -770,6 +965,7 @@ class PlayerActivity : ComponentActivity() {
     }
     private var fromCache = false
     private var cacheAllowed = true
+    private var recoveringBackup = false
     private var reconnects = 0
 
     /** Stream links that worked, per episode/film and source, kept for 6 hours. */
@@ -805,9 +1001,13 @@ class PlayerActivity : ComponentActivity() {
     private fun fastest(): List<Int> = Sources.fallbackOrder.sortedBy { prefs.getLong("speed:${Sources.all[it].name}", 12_000L) }
     /** The sources that suit this title (servers 4 and 6 first for new films), then the backups. */
     private fun order(): List<Int> {
-        // "source" extra: start on that source (the emulator source test uses it).
-        val fixed = (listOfNotNull(intent.getStringExtra("source")) + Sources.order(kind, year, isAnime) + listOf("Mist", "Azute", "Nero", "Flixify")).map { Sources.index(it) }.distinct()
-        return fixed + fastest().filter { it !in fixed }
+        val forced = intent.getStringExtra("source")?.takeIf { n -> Sources.all.any { it.name == n } }
+        val defaults = (listOfNotNull(forced) + Sources.order(kind, year, isAnime) +
+            listOf("Mist", "Azute", "Nero", "Flixify") + fastest().map { Sources.all[it].name })
+            .filter { n -> Sources.all.any { it.name == n } }.distinct()
+        val last = prefs.getString("working:" + posKey(), null) ?: title?.let { store.sourceFor(it) }
+        return plan.order(defaults, last, failedSources.map { Sources.all[it].name }.toSet(),
+            PlaybackSettings.health.cooling(SystemClock.elapsedRealtime()), forced).map { Sources.index(it) }
     }
 
     private fun tapCentre() {
@@ -818,6 +1018,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun showWeb(reload: Boolean) {
+        cancelStandby()
         if (phase == Phase.NATIVE) savePosition()
         exo.pause()
         webView.evaluateJavascript("try{window.postMessage('movio-unmute','*')}catch(e){}", null)
@@ -856,7 +1057,15 @@ class PlayerActivity : ComponentActivity() {
         webView.visibility = View.VISIBLE; webView.isFocusable = true
         controlsVisible = true
         failedSources.remove(sourceIndex)
-        if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) pp.seekTo(p) }
+        rememberSource()
+        PlaybackSettings.health.success(source.name)
+        reconnects = 0
+        val point = resumePoint?.takeIf { it.key == posKey() }
+        resumePoint = null
+        if (party == null && point != null) {
+            pp.seekTo(point.position)
+            pp.playWhenReady = point.playing
+        } else if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) pp.seekTo(p) }
     }
 
     private fun onCandidate(s: Stream) {
@@ -889,7 +1098,13 @@ class PlayerActivity : ComponentActivity() {
 
     /** Subtitles built into the stream that's loaded (ones found later need a reload to show up). */
     private var loadedSubs = emptySet<String?>()
-    private fun play(s: Stream) {
+    private data class PreparedMedia(
+        val source: androidx.media3.exoplayer.source.MediaSource,
+        val data: androidx.media3.datasource.DataSource.Factory,
+        val headers: Map<String, String>, val subs: Set<String?>, val chrome: Boolean
+    )
+
+    private fun prepareMedia(s: Stream, target: StreamSource, tracks: List<Subtitle>, pages: Collection<String>): PreparedMedia {
         // Everything the page itself sent for this stream (cookies travel through the shared cookie jar).
         val headers = s.headers.filterKeys { k -> k.lowercase() !in setOf("range", "host", "content-length", "accept-encoding", "connection", "cookie") }.toMutableMap()
         // The page's own requests carry an Origin (the frame's site); some video servers refuse requests without it.
@@ -899,11 +1114,10 @@ class PlayerActivity : ComponentActivity() {
         val ua = headers.remove("User-Agent") ?: headers.remove("user-agent") ?: webView.settings.userAgentString
         // Streams caught from a page go through Chrome's own network engine (as the page itself would), with its cookies:
         // video servers behind Cloudflare refuse players that don't connect like a browser.
-        val cronet = if (source.name !in Source.HELPED && !source.direct) Net.cronet(this) else null
-        viaChrome = cronet != null
+        val cronet = if (target.name !in Source.HELPED && !target.direct) Net.cronet(this) else null
         val http: androidx.media3.datasource.HttpDataSource.Factory = if (cronet != null) {
             CookieManager.getInstance().getCookie(s.url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
-            androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, java.util.concurrent.Executors.newFixedThreadPool(4))
+            androidx.media3.datasource.cronet.CronetDataSource.Factory(cronet, streamExecutor)
                 .setUserAgent(ua)
                 .setDefaultRequestProperties(headers)
                 .setConnectionTimeoutMs(15_000).setReadTimeoutMs(20_000)
@@ -912,8 +1126,8 @@ class PlayerActivity : ComponentActivity() {
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
-        val pageTracks = pageSubs.filter { u -> subtitleTracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
-        val subs = (subtitleTracks + pageTracks).map { t ->
+        val pageTracks = pages.filter { u -> tracks.none { it.url == u } }.take(4).mapIndexed { i, u -> Subtitle("Source ${i + 1}", "und", u) }
+        val subs = (tracks + pageTracks).map { t ->
             val local = shiftedSubs[t.url]
             MediaItem.SubtitleConfiguration.Builder(if (local != null) android.net.Uri.fromFile(java.io.File(local)) else android.net.Uri.parse(t.url))
                 .setId(t.url)
@@ -921,23 +1135,37 @@ class PlayerActivity : ComponentActivity() {
                 .setLanguage(t.lang.takeIf { it != "und" }).setLabel(t.label)
                 .build()
         }
-        loadedSubs = subs.map { it.id }.toSet()
         val item = MediaItem.Builder().setUri(s.url)
             .setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null)
             .setSubtitleConfigurations(subs)
             .build()
+        val data: androidx.media3.datasource.DataSource.Factory = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
+            .let { if (target.name.startsWith("Wave")) UnwrapDataSource.Factory(it) else it }
+        return PreparedMedia(DefaultMediaSourceFactory(data).createMediaSource(item), data, headers, subs.map { it.id }.toSet(), cronet != null)
+    }
+
+    private val streamExecutor = java.util.concurrent.Executors.newFixedThreadPool(4)
+    private fun activateMedia(s: Stream, media: PreparedMedia) {
+        viaChrome = media.chrome
+        loadedSubs = media.subs
         if (s.url != speechUrl) { speechUrl = s.url; speech.reset(); fitFor.clear() }
         speech.seeked(0)
-        // Wave's anime hosts dress each video piece up as a picture: strip that off for the player.
-        val data: androidx.media3.datasource.DataSource.Factory = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
-            .let { if (source.name.startsWith("Wave")) UnwrapDataSource.Factory(it) else it }
-        exo.setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
-        exo.prepare()
-        // Setting the source starts from 0, so a relaunch puts the saved spot back here, once.
-        if (!resumeApplied && party == null) { resumeApplied = true; store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } } }
-        lastHeaders = headers
-        previewSource = { DefaultMediaSourceFactory(data).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
+        lastHeaders = media.headers
+        previewSource = { DefaultMediaSourceFactory(media.data).createMediaSource(MediaItem.Builder().setUri(s.url).setMimeType(if (s.hls) MimeTypes.APPLICATION_M3U8 else null).build()) }
         releasePreview()
+    }
+    private fun play(s: Stream) {
+        val media = prepareMedia(s, source, subtitleTracks, pageSubs)
+        activateMedia(s, media)
+        exo.setMediaSource(media.source)
+        exo.prepare()
+        if (resumePoint == null && !resumeApplied && party == null) { resumeApplied = true; store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } } }
+        if (phase == Phase.FINDING && (fromCache || source.direct || source.name in Source.HELPED)) {
+            val request = attempt
+            main.postDelayed({
+                if (request == attempt && phase == Phase.FINDING && trying === s) onStreamFailed()
+            }, 18_000)
+        }
     }
 
     private val shiftedSubs = mutableMapOf<String, String>()
@@ -950,18 +1178,23 @@ class PlayerActivity : ComponentActivity() {
         val s = trying ?: return
         if (phase == Phase.NATIVE) return
         // Still in cinemas: say so once it starts, so a cinema-filmed copy isn't a surprise.
-        if (kind == Kind.MOVIE && !cinemaTold && offlineId == null) {
+        if (!demo && kind == Kind.MOVIE && !cinemaTold && offlineId == null) {
             cinemaTold = true
             lifecycleScope.launch { Tmdb.cinema(id)?.let { Toast.makeText(this@PlayerActivity, cinemaNote(it), Toast.LENGTH_LONG).show() } }
         }
         val d = exo.duration
         if (offlineId != null) { phase = Phase.NATIVE; playerView.visibility = View.VISIBLE; store.position(posKey())?.let { (p, _) -> if (p > 30_000) exo.seekTo(p) }; exo.play(); return }
+        if (!exo.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+            exo.stop()
+            onStreamFailed()
+            return
+        }
         val wrong = (!source.direct && d != C.TIME_UNSET && d in 1 until 150_000) ||
             (runtimeMs > 0 && d != C.TIME_UNSET && d > 0 && kotlin.math.abs(d - runtimeMs).toDouble() / runtimeMs > 0.3)
         if (wrong && fromCache) { fromCache = false; exo.stop(); dropLink(); start(sourceIndex, auto, save = false, useCache = false); return }
         if (!source.direct && d != C.TIME_UNSET && d in 1 until 150_000) {
             rejected.add(s.url); trying = null; exo.stop()
-            if (source.name in Source.HELPED) sourceFailed() else tryNext()
+            if ((recoveringBackup || source.name in Source.HELPED) && candidates.none { it.url !in rejected }) sourceFailed() else tryNext()
             return
         }
         val rt = runtimeMs
@@ -971,25 +1204,33 @@ class PlayerActivity : ComponentActivity() {
             if (candidates.any { it.url !in rejected }) tryNext() else sourceFailed()
             return
         }
+        recoveringBackup = false
         phase = Phase.NATIVE
         score(sourceIndex, SystemClock.uptimeMillis() - startedAt)
-        if (!counted && offlineId == null) {
+        if (!demo && !counted && offlineId == null) {
             counted = true
             val t = title ?: Title(id, kind, name, "", null, null, null, 0.0)
             store.stat("play", t, t.genreIds.mapNotNull { Tmdb.GENRE_NAMES[it] })
         }
-        playerView.visibility = View.VISIBLE
+        val point = resumePoint?.takeIf { it.key == posKey() }
+        resumePoint = null
+        if (party == null && point != null) {
+            resumeApplied = true
+            point.forItem(posKey(), d)?.let { if (kotlin.math.abs(exo.currentPosition - it) > 250L) exo.seekTo(it) }
+        } else playerView.visibility = View.VISIBLE
         if (party == null) store.position(posKey())?.let { (p, dur) -> if (p > 30_000 && (dur <= 0 || p < dur - 60_000)) { exo.seekTo(p); resumedAt = p; main.postDelayed({ resumedAt = 0L }, 7000) } }
         // Subtitles in the language picked at setup (or none).
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setPreferredTextLanguage(I18n.subLang.takeIf { it != "off" } ?: "en")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, I18n.subLang == "off").build()
-        if (party == null) exo.play() else partyReady()
+        if (party == null) exo.playWhenReady = point?.playing ?: true else partyReady()
         failedSources.remove(sourceIndex)
-        // A show only remembers a source you picked yourself, so it keeps starting on Club.
-        if (offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
-        if (offlineId == null) saveLink(s)
+        rememberSource()
+        PlaybackSettings.health.success(source.name)
         reconnects = 0
+        // Keep manual show-wide preferences separate from per-episode playback history.
+        if (!demo && offlineId == null && (kind != Kind.TV || !auto)) store.setSourceFor(title ?: Title(id, kind, name, "", null, null, null, 0.0), source.name)
+        if (!demo && offlineId == null) saveLink(s)
         // Subtitles that arrived while the stream was still starting (slow finders like Amber) weren't in it: reload in place.
         if (offlineId == null && subtitleTracks.any { it.url !in loadedSubs }) main.postDelayed({
             if (phase == Phase.NATIVE && trying == s) { val pos = exo.currentPosition; val was = exo.playWhenReady; play(s); exo.seekTo(pos); exo.playWhenReady = was }
@@ -1003,6 +1244,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun onStreamFailed() {
+        cancelStandby()
         // Remembered link expired: forget it and find a fresh one the normal way.
         if (fromCache && phase != Phase.NATIVE) { fromCache = false; dropLink(); start(sourceIndex, auto, save = false, useCache = false); return }
         if (phase == Phase.NATIVE) {
@@ -1011,7 +1253,7 @@ class PlayerActivity : ComponentActivity() {
             if (reconnects < 2) {
                 reconnects++
                 Toast.makeText(this, t("Reconnecting…"), Toast.LENGTH_SHORT).show()
-                exo.prepare(); exo.seekTo(pos); exo.play()
+                exo.prepare(); exo.seekTo(pos)
                 return
             }
             reconnects = 0
@@ -1021,11 +1263,24 @@ class PlayerActivity : ComponentActivity() {
             savePosition()
             Toast.makeText(this, t("Switching to another source…"), Toast.LENGTH_SHORT).show()
             auto = true; autoTried = 0
+            if (offlineId == null && party == null && candidates.any { it.url !in rejected }) {
+                resumePoint = ResumePoint(posKey(), pos, exo.playWhenReady)
+                // The page is closed once playback starts. Its discovery callbacks can no longer help.
+                attempt++
+                phase = Phase.FINDING
+                fromCache = false
+                recoveringBackup = true
+                tryNext()
+                return
+            }
             sourceFailed(); return
         }
         trying?.let { rejected.add(it.url) }
         trying = null
-        if (source.direct || source.name in Source.HELPED) { sourceFailed(); return }
+        if (recoveringBackup || source.direct || source.name in Source.HELPED) {
+            if (candidates.any { it.url !in rejected }) tryNext() else sourceFailed()
+            return
+        }
         // A source whose links keep being refused (VIP's server answering 403): stop after three and move on.
         if (++refusals >= 3) { sourceFailed(); return }
         if (candidates.any { it.url !in rejected }) tryNext()
@@ -1047,7 +1302,7 @@ class PlayerActivity : ComponentActivity() {
         // Like Netflix: the next episode's stream is found now, so it starts the moment this one ends.
         lifecycleScope.launch {
             // The source playing this episode first (the next one starts there), then the usual two.
-            val (name, p) = listOf(keepSource, Sources.first(kind, title?.year), Sources.second(kind, title?.year)).distinct()
+            val (name, p) = listOf(keepSource, Sources.first(kind, title?.year), Sources.second(kind, title?.year)).distinct().filterNot { it in plan.disabled }
                 .firstNotNullOfOrNull { n -> Source.viaHelper(n, kind, id, s, e)?.let { n to it } } ?: return@launch
             preloaded = Triple("$name:$s:$e", p, SystemClock.uptimeMillis())
         }
@@ -1067,7 +1322,7 @@ class PlayerActivity : ComponentActivity() {
         autoTried = 0
         partyEpisode()
         loadRuntime()
-        start(Sources.index(keepSource), automatic = true, save = false)
+        startAutomatic(preferred = prefs.getString("working:" + posKey(), null) ?: keepSource, save = false)
     }
 
     private var smartPending: (() -> Unit)? = null
@@ -1107,7 +1362,7 @@ class PlayerActivity : ComponentActivity() {
         failedSources.clear(); autoTried = 0
         partyEpisode()
         loadRuntime()
-        start(Sources.index(keepSource), automatic = true, save = false)
+        startAutomatic(preferred = prefs.getString("working:" + posKey(), null) ?: keepSource, save = false)
     }
 
     /** Plays a finished download straight from the phone. */
@@ -1463,7 +1718,8 @@ class PlayerActivity : ComponentActivity() {
     private fun applyLowData() {
         if (!::exo.isInitialized) return
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().apply {
-            if (partyLow && party != null) setMaxVideoSize(854, 480) else clearVideoSizeConstraints()
+            val limit = if (partyLow && party != null) 480 else cap
+            if (limit > 0) setMaxVideoSize(Int.MAX_VALUE, limit) else clearVideoSizeConstraints()
         }.build()
     }
 
@@ -1856,6 +2112,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); party?.wake() }
 
     override fun onStop() {
+        cancelStandby()
         super.onStop()
         savePosition()
         if (phase == Phase.NATIVE) store.leftAt = System.currentTimeMillis()
@@ -1864,6 +2121,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelStandby()
         if (isFinishing) { savePosition(); runSmart(); Ping.stopped(this) }
         party?.close(); party = null
         try { night?.release() } catch (_: Exception) {}
@@ -1871,6 +2129,7 @@ class PlayerActivity : ComponentActivity() {
         main.removeCallbacksAndMessages(null)
         releasePreview()
         exo.release()
+        streamExecutor.shutdown()
         try {
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.destroy()

@@ -9,9 +9,32 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class Subtitle(val label: String, val lang: String, val url: String, val srt: Boolean = url.endsWith(".srt"))
-data class Playable(val url: String, val subtitles: List<Subtitle>, val headers: Map<String, String>)
+data class MediaOption(val url: String, val headers: Map<String, String> = emptyMap())
+data class Playable(val url: String, val subtitles: List<Subtitle>, val headers: Map<String, String>,
+                    val alternatives: List<MediaOption> = emptyList())
+
+// Only use explicitly advertised HTTPS alternatives. Never copy the primary request headers.
+internal fun Playable.withAlternatives(response: JSONObject): Playable {
+    val items = response.optJSONArray("alternatives") ?: return this
+    val seen = mutableSetOf(url.toHttpUrlOrNull()?.toString() ?: url)
+    val options = mutableListOf<MediaOption>()
+    for (i in 0 until minOf(32, items.length())) {
+        val entry = items.opt(i)
+        val raw = when (entry) {
+            is String -> entry
+            is JSONObject -> entry.optString("url")
+            else -> continue
+        }
+        val link = raw.toHttpUrlOrNull() ?: continue
+        if (link.isHttps && link.username.isEmpty() && link.password.isEmpty() && seen.add(link.toString()))
+            options.add(MediaOption(link.toString()))
+        if (options.size == 5) break
+    }
+    return copy(alternatives = options)
+}
 
 /**
  * Asks the player service behind braflix for a title's stream directly, by TMDB id, so no web page
@@ -57,8 +80,9 @@ object Source {
             }
             // A link the app fetches itself, with the site's own referrer (for hosts that refuse the helper).
             val src = o.optString("src"); val ref = o.optString("ref")
-            if (src.startsWith("http") && ref.startsWith("http")) Playable(src, subs, mapOf("Referer" to ref, "Origin" to ref.trimEnd('/'), "User-Agent" to UA))
+            val primary = if (src.startsWith("http") && ref.startsWith("http")) Playable(src, subs, mapOf("Referer" to ref, "Origin" to ref.trimEnd('/'), "User-Agent" to UA))
             else Playable(url, subs, emptyMap())
+            primary.withAlternatives(o)
         } catch (_: Exception) { null } finally { c.disconnect() }
     }
 
