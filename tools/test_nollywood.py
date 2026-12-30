@@ -22,7 +22,7 @@ class Catalogue(unittest.TestCase):
         source = n.SEED.parents[1].joinpath('java/com/g41us/movio/Screens.kt').read_text()
         self.assertNotIn('NigerianMovies', source.split('fun SearchScreen')[0])
         self.assertIn('val nigeria = cat == "nollywood"', source)
-        self.assertIn('if (nigeria) library.filter', source)
+        self.assertIn('if (nigeria) browseFilms(library.filter', source)
 
     def test_playability(self):
         self.assertTrue(n.eligible(video()))
