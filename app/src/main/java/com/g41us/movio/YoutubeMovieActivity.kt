@@ -101,7 +101,21 @@ class YoutubeMovieActivity : ComponentActivity() {
         return true
     }
 
+    private val progress = object : Runnable {
+        override fun run() {
+            val view = browser ?: return
+            val id = intent.getStringExtra("video") ?: return
+            view.evaluateJavascript("window.movioPosition ? movioPosition() : -1") { raw ->
+                val seconds = raw.toIntOrNull() ?: -1
+                if (seconds >= 0) nigeriaPrefs(this@YoutubeMovieActivity).edit()
+                    .putLong("seen-" + id, System.currentTimeMillis()).putInt("pos-" + id, seconds).apply()
+            }
+            view.postDelayed(this, 4000)
+        }
+    }
+
     override fun onPause() {
+        browser?.removeCallbacks(progress)
         browser?.evaluateJavascript("window.remote && remote('pause')", null)
         browser?.onPause()
         super.onPause()
@@ -110,6 +124,7 @@ class YoutubeMovieActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         browser?.onResume()
+        browser?.postDelayed(progress, 1000)
     }
 
     override fun onDestroy() {

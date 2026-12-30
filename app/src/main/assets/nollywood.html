@@ -13,6 +13,14 @@ a,button{display:inline-block;border:none;font:inherit;color:white;background:#2
 <script>
 const id = '__VIDEO__', key = 'film-' + id, panel = document.getElementById('status');
 let player, ready = false, failed = false, choice = 0;
+function movioPosition() {
+  if (!ready) return -1;
+  const state = player.getPlayerState(), t = Math.floor(player.getCurrentTime());
+  if (state === 0) return 0;
+  if (state !== 1 || t < 1) return -1;
+  save(false);
+  return player.getDuration() && t >= player.getDuration() - 30 ? 0 : t;
+}
 function saved() {
   try { return Math.max(0, parseInt(localStorage.getItem(key),10) || 0); }
   catch (_) { return 0; }
