@@ -10,12 +10,12 @@ with sync_playwright() as p:
   page.on('pageerror',lambda e:print('error',str(e)[:100]))
   def handle(route):
    url=route.request.url
-   if url.endswith('config.js'):return route.fulfill(body='window.MOVIO={};',content_type='application/javascript')
+   if url.endswith('config.js'):return route.fulfill(body='window.MOVIO={helper:"https://mock.invalid"};',content_type='application/javascript')
    if url.startswith('http://127.0.0.1:8272/'):return route.continue_()
    if 'i.ytimg.com' in url: return route.fulfill(body='<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#345"/></svg>',content_type='image/svg+xml')
    return route.fulfill(body='{"results":[]}',content_type='application/json')
   page.route('**/*',handle)
-  page.goto('http://127.0.0.1:8272/#/search')
+  page.goto('http://127.0.0.1:8272/#/search', wait_until='domcontentloaded')
   assert page.locator('.ngTile').count()==0
   page.locator('[data-cat=nollywood]').click()
   page.wait_for_selector('.ngTile')

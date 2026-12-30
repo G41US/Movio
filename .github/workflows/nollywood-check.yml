@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   compile:
+    if: "!contains(github.event.head_commit.message, '[web-only]')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +72,24 @@ jobs:
               url='https://upload.wikimedia.org/wikipedia/commons/'+digest[:1]+'/'+digest[:2]+'/'+urllib.parse.quote(title)
               if title.endswith('.mp4'):url='https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4'
               try:
-                  with u.urlopen(u.Request(url,method='HEAD',headers={'User-Agent':'Movio/1.0 (https://github.com/G41US/Movio)','Origin':'https://g41us.github.io','Range':'bytes=0-1'}),timeout=15) as r:
+                  with u.urlopen(u.Request(url,method='HEAD',headers={'User-Agent':'Movio/1.0 (https://github.com/G41US/Movio)','Origin':'https://g41us.github.io'}),timeout=15) as r:
                       print(title,r.status,{k:r.headers.get(k) for k in ['Content-Type','Content-Range','Accept-Ranges','Access-Control-Allow-Origin']})
               except Exception as e: print(title,str(e))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check metadata coverage for known older Nigerian titles
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          python - <<'PY'
+          import sys,os,json
+          sys.path.insert(0,'tools')
+          import nollywood as n
+          key=os.environ.get("TMDB_API_KEY")
+          if key:
+              print("TMDB control matched",bool(n.metadata({"title":"The Wedding Party","date":"2016-12-31"})))
+              sample=json.loads(n.SEED.read_text())
+              print("Seed matches with posters",sum(bool(n.metadata(r).get('poster')) for r in sample if len(r.get('date',''))>3))
           PY
