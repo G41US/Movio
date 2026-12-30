@@ -28,7 +28,7 @@ class Catalogue(unittest.TestCase):
         self.assertTrue(n.eligible(video()))
         self.assertFalse(n.eligible(video(embeddable=False)))
         self.assertFalse(n.eligible(video(privacyStatus='private')))
-        for t in ('Full Movie Trailer','Latest Movie Part 2','BTS Nigerian Movies','Episode 3 Full Movie','Celebrity news'):
+        for t in ('Full Movie Trailer','Official Trailer Part 2','BTS Nigerian Movies','Episode 3 Full Movie','Celebrity news'):
             self.assertFalse(n.eligible(video(t)))
         for field in (dict(duration='PT39M'),dict(regionRestriction={'blocked':['NG']}),dict(duration='PT8H')):
             v = video()
@@ -48,15 +48,25 @@ class Catalogue(unittest.TestCase):
         self.assertFalse(n.metadata(row))
         self.assertEqual(n.metadata(row)['tmdbId'], 8)
 
-    @patch.dict(n.os.environ, {'TMDB_API_KEY':''})
-    @patch.object(n,'yt')
+    @patch.dict(n.os.environ, {'TMDB_API_KEY':'','YOUTUBE_API_KEY':'mock'})
+    @patch.object(n,'get')
     @patch.object(n,'batch')
     def test_discovery(self, batch, yt):
         batch.side_effect = [
             {'v':video()},
             {'c'+str(i):dict(contentDetails=dict(relatedPlaylists=dict(uploads=str(i)))) for i in range(100)},
             {'dup':video(), 'new':video('Another Story - Full Movie'), 'blocked':video(embeddable=False)}]
-        yt.return_value = [dict(contentDetails=dict(videoId=i)) for i in ('dup','new','blocked')]
+        yt.return_value = dict(items=[dict(contentDetails=dict(videoId=i)) for i in ('dup','new','blocked')])
         result = n.build([dict(id='v',title='Freedom',group='General')],[])
         self.assertEqual(yt.call_count,100)
         self.assertEqual([x['title'] for x in result],['Freedom','Another Story'])
+
+    def test_parts(self):
+        self.assertEqual(n.part_number("Film Pt. 2"),2)
+        self.assertTrue(n.eligible(video('My World Part 2 Full Movie')))
+        self.assertFalse(n.eligible(video('My World Part 2 Trailer')))
+
+    def test_extract(self):
+        d=n.describe({'title':'HOME - BIMBO ADEMOYE, RAY EMODI | Romantic Nigerian Movie'},'Home')
+        self.assertEqual(d['cast'],'Bimbo Ademoye, Ray Emodi')
+        self.assertIn('Romance',d['tags'])

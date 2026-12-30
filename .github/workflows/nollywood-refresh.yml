@@ -1,7 +1,9 @@
 name: Refresh Nollywood
 on:
   schedule:
-    - cron: '12,42 * * * *'
+    - cron: '12,42 0-2,4-23 * * *'
+    - cron: '42 3 * * *'
+    - cron: '12 3 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -35,6 +37,7 @@ jobs:
             echo "::error::Set the YOUTUBE_API_KEY repository secret to enable discovery."
             exit 1
           fi
+          if [ "${{ github.event.schedule }}" = '12 3 * * *' ]; then export MOVIO_PAGES=5; fi
           python tools/nollywood.py
       - name: Publish changed data only
         working-directory: feed

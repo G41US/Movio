@@ -21,7 +21,7 @@ jobs:
       - run: gradle --no-daemon :app:assembleDebug
   discovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,14 +38,12 @@ jobs:
           if not os.getenv('YOUTUBE_API_KEY'):
               sys.exit('YOUTUBE_API_KEY missing')
           seeds = json.loads(n.SEED.read_text())
-          key = os.environ.pop('TMDB_API_KEY', '')
+          os.environ['MOVIO_MATCH_LIMIT']='60'
           rows = n.build(seeds, [])
           print('Channels with eligible uploads:', len({r['channelId'] for r in rows}))
           print('Groups:', dict(collections.Counter(x['group'] for x in rows)))
           print('Eligible seed videos:', len({s['id'] for s in seeds} & {r['id'] for r in rows}))
-          if key:
-              os.environ['TMDB_API_KEY'] = key
-              print('TMDB matches in first 20:', sum(bool(n.metadata(r)) for r in rows[:20]))
-          else:
-              print('TMDB key unavailable')
+          print('TMDB matches:',sum(bool(r.get('tmdbId')) for r in rows))
+          print('Part uploads:',sum(bool(r.get('part')) for r in rows))
+          print('Actor credits:',sum(bool(r.get('cast')) for r in rows))
           PY
