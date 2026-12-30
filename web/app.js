@@ -924,7 +924,7 @@ async function search() {
     <label class="searchbox"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
     <input id="q" type="search" placeholder="Movies, shows…" autocomplete="off" enterkeyhint="search" value="${esc(lastQuery)}"></label>
     <div class="filters" id="cats"></div><div class="filters" id="years"></div>
-    <div id="recent"></div><div class="grid" id="results"></div></div>`;
+    <div id="ng"></div><div id="recent"></div><div class="grid" id="results"></div></div>`;
   const q = document.getElementById("q");
   const out = document.getElementById("results");
   const chips = () => {
@@ -937,7 +937,7 @@ async function search() {
   };
   const recentBox = () => {
     const r = document.getElementById("recent");
-    const show = !q.value.trim() && history_.length;
+    const show = filt.cat !== "nollywood" && !q.value.trim() && history_.length;
     r.innerHTML = show ? `<div class="recent"><div class="rhead"><b>${I.t("Recent searches")}</b><button id="rclear">${I.t("Clear")}</button></div>
       ${history_.map((x, i) => `<div class="rrow"><button class="rq" data-i="${i}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span data-raw>${esc(x)}</span></button><button class="rx" data-x="${i}" aria-label="Remove">${ICON.close}</button></div>`).join("")}</div>` : "";
     if (!show) return;
@@ -953,6 +953,7 @@ async function search() {
     const my = ++token;
     out.innerHTML = loading();
     const cat = CATS.find((c) => c.id === filt.cat), yr = yearRange(filt.year);
+    window.nigerianCinema(view.querySelector("#ng"), filt.cat === "nollywood", text, yr);
     let raw = [];
     try {
       if (text.length >= 2) {
