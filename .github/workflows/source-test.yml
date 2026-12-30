@@ -4,7 +4,9 @@ name: Source test
 on:
   workflow_dispatch:
     inputs:
-      source: { description: "Source name, e.g. Joy", required: true, default: "Joy" }
+      source: { description: "Source name, or empty to let the app choose", required: false, default: "" }
+      device: { description: "tv or phone", required: false, default: "tv" }
+      year: { description: "Release year (new films start on Rift)", required: false, default: "" }
       id: { description: "TMDB id", required: true, default: "1765072" }
       kind: { description: "MOVIE or TV", required: true, default: "MOVIE" }
       s: { description: "Season", required: false, default: "1" }
@@ -42,9 +44,9 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: android-tv
+          target: ${{ inputs.device == 'phone' && 'google_apis' || 'android-tv' }}
           arch: x86
-          profile: tv_1080p
+          profile: ${{ inputs.device == 'phone' && 'pixel_6' || 'tv_1080p' }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
@@ -52,7 +54,7 @@ jobs:
             mkdir -p shots
             adb shell am start -n com.g41us.movio/.MainActivity; sleep 6; adb shell am force-stop com.g41us.movio
             adb logcat -c
-            adb shell am start -W -n com.g41us.movio/.PlayerActivity --ei id ${{ inputs.id }} --es kind ${{ inputs.kind }} --es name Test --ei s ${{ inputs.s }} --ei e ${{ inputs.e }} --es source ${{ inputs.source }}
+            adb shell am start -W -n com.g41us.movio/.PlayerActivity --ei id ${{ inputs.id }} --es kind ${{ inputs.kind }} --es name Test --ei s ${{ inputs.s }} --ei e ${{ inputs.e }} ${{ inputs.source && format('--es source {0}', inputs.source) || '' }} ${{ inputs.year && format('--es year {0}', inputs.year) || '' }}
             for t in 15 30 45 60 90; do sleep 15; adb exec-out screencap -p > shots/t$t.png; done
             adb shell input keyevent DPAD_CENTER; sleep 2; adb exec-out screencap -p > shots/controls.png
             adb shell dumpsys media_session | grep -iE "state=|position" | head -20 > shots/session.txt || true
