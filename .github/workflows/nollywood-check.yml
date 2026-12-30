@@ -11,11 +11,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate catalogue and discovery
         run: python -m unittest discover -s tools -p test_nollywood.py
-      - name: Check discovery configuration
-        env:
-          CONFIGURED: ${{ secrets.YOUTUBE_API_KEY != '' }}
-        run: |
-          if [ "$CONFIGURED" != true ]; then echo "::warning::YOUTUBE_API_KEY is missing"; else echo "Discovery key configured"; fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,3 +19,33 @@ jobs:
         with:
           gradle-version: '8.13'
       - run: gradle --no-daemon :app:assembleDebug
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check live channel coverage without publishing
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          python - <<'PY'
+          import collections, json, os, sys
+          sys.path.insert(0, 'tools')
+          import nollywood as n
+          if not os.getenv('YOUTUBE_API_KEY'):
+              sys.exit('YOUTUBE_API_KEY missing')
+          seeds = json.loads(n.SEED.read_text())
+          key = os.environ.pop('TMDB_API_KEY', '')
+          rows = n.build(seeds, [])
+          print('Channels with eligible uploads:', len({r['channelId'] for r in rows}))
+          print('Groups:', dict(collections.Counter(x['group'] for x in rows)))
+          print('Eligible seed videos:', len({s['id'] for s in seeds} & {r['id'] for r in rows}))
+          if key:
+              os.environ['TMDB_API_KEY'] = key
+              print('TMDB matches in first 20:', sum(bool(n.metadata(r)) for r in rows[:20]))
+          else:
+              print('TMDB key unavailable')
+          PY
