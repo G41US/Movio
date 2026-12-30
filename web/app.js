@@ -1368,7 +1368,7 @@ async function firstReady(me) {
   while (me === P) {
     const best = me.order.find((n) => !(n in done) || done[n].ok);
     if (!best) return me.order[0];
-    if (done[best]?.ok) return best;
+    if (done[best]?.ok || EMBED[best]) return best;   // an embedded player (Rift) is never asked ahead: its turn means the rest failed
     if (Date.now() - t0 > 3000) { const ready = me.order.find((n) => done[n]?.ok); if (ready) return ready; }
     await sleep(150);
   }
