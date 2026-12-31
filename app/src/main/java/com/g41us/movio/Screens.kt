@@ -353,7 +353,6 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
     val people = remember(library, shelf) {
         when (shelf) {
             "Actors" -> library.flatMap { it.cast.split(", ") }
-            "Studios" -> library.map { it.channel }
             else -> emptyList()
         }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     }
@@ -425,7 +424,7 @@ fun SearchScreen(onOpen: (Title) -> Unit) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(shelves) { option -> Chip(option, shelf == option) { shelf = option } }
+                        items(shelves.filterNot { it == "Studios" }) { option -> Chip(option, shelf == option) { shelf = option } }
                     }
                     if (people.isNotEmpty()) androidx.compose.runtime.key(shelf) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1221,14 +1220,11 @@ private fun NigerianPoster(film: YoutubeFilm, open: () -> Unit) {
                 Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
                     listOf(Violet.copy(alpha = .35f), Ink))), verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("YouTube", color = Soft, style = jakarta(), fontSize = 11.sp)
                     AsyncImage(film.thumbnail, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
-                    androidx.compose.material3.Text(film.title, Modifier.padding(8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = Soft, style = jakarta(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             } else AsyncImage(if (film.poster.startsWith("https://")) film.poster else Tmdb.img(film.poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        androidx.compose.material3.Text(if (film.poster.isBlank() && film.part == 0) film.channel else film.label, Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+        androidx.compose.material3.Text(film.label, Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
             color = Color.White, style = jakarta(), fontSize = 14.sp, fontWeight = FontWeight.Bold,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -1251,15 +1247,44 @@ private fun FilmDialog(film: YoutubeFilm, library: List<YoutubeFilm>, choose: (Y
             .verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             androidx.compose.material3.Text(film.label, color = Color.White, fontSize = 21.sp,
                 fontWeight = FontWeight.Bold, style = jakarta())
-            androidx.compose.material3.Text("YouTube · ${film.channel}", color = Soft, style = jakarta())
+            androidx.compose.material3.Text("YouTube", color = Soft, style = jakarta())
             val info = listOfNotNull(
                 if (film.release.isNotBlank()) "Released ${film.release}" else film.date.takeIf { it.isNotBlank() }?.let { "Uploaded $it" },
                 film.rating.takeIf { it.isNotBlank() }?.let { "TMDB $it/10" }
             ).joinToString("  ·  ")
             if (info.isNotEmpty()) androidx.compose.material3.Text(info, color = Soft, style = jakarta())
-            PrimaryButton(if (prefs.getInt("pos-" + film.id, 0) > 0) "Resume" else "Play", R.drawable.ic_play_fill, Modifier.fillMaxWidth().tvFirstFocus(film.id)) {
+            val tv = LocalTv.current
+            val smartTube = remember(context, tv, film.id) {
+                if (!tv || !film.id.matches(Regex("[A-Za-z0-9_-]{11}"))) null
+                else listOf("org.smarttube.stable", "app.smarttube.fdroid", "org.smarttube.beta")
+                    .asSequence().map { pkg ->
+                        android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://www.youtube.com/watch?v=" + film.id)).setPackage(pkg)
+                    }.firstOrNull { it.resolveActivity(context.packageManager) != null }
+            }
+            val localLabel = if (prefs.getInt("pos-" + film.id, 0) > 0) "Resume" else "Play"
+            val playHere: () -> Unit = {
                 context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java).putExtra("video", film.id))
             }
+            PrimaryButton(if (smartTube != null) "Open in SmartTube" else localLabel,
+                R.drawable.ic_play_fill, Modifier.fillMaxWidth().tvFirstFocus(film.id)) {
+                if (smartTube == null) playHere()
+                else {
+                    // External playback has its own history. Never silently switch players.
+                    val opened = try {
+                        context.startActivity(smartTube)
+                        true
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        false
+                    } catch (_: SecurityException) {
+                        false
+                    }
+                    if (!opened) android.widget.Toast.makeText(context,
+                        "SmartTube could not open. Choose in-app playback below.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            if (smartTube != null) Chip("$localLabel in Movio", false) { playHere() }
             Chip(if (fav) "Remove from favourites" else "Add to favourites", fav) {
                 fav = !fav
                 prefs.edit().putBoolean("fav-" + film.id, fav).apply()

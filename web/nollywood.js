@@ -59,7 +59,7 @@
       stage.replaceChildren(node('p','Playback unavailable here.'),open);
     }
     async function play() {
-      stage.replaceChildren(node('p','Loading YouTube…'));
+      stage.replaceChildren(node('p','Loading movie…'));
       try {
         await loadYT();
         if (!box.open) return;
@@ -80,7 +80,7 @@
     const fav=button('',()=>{change(f.id,{fav:!record(f.id).fav});update();});
     function update(){fav.textContent=record(f.id).fav?'Remove from favourites':'Add to favourites';}
     update();
-    box.append(button('Close',()=>box.close()),node('h2',label(f)),node('p','YouTube · '+f.channel+
+    box.append(button('Close',()=>box.close()),node('h2',label(f)),node('p','YouTube'+
       (f.release?' · Released '+f.release:f.date?' · Uploaded '+f.date:'')+(f.rating?' · TMDB '+f.rating+'/10':'')),stage,fav);
     const choose=x=>{box.close();details(x,render);};
     if(f.part) for(const x of library.filter(x=>x.channel===f.channel&&x.title===f.title&&x.part).sort((a,b)=>a.part-b.part))
@@ -107,7 +107,7 @@
       if(!root.isConnected||mine!==ticket)return;
       root.replaceChildren();
       const chips=node('div','','filters');
-      for(const name of ['Latest','Continue watching','Favourites','History','Popular this week','Most watched','Romance','Comedy','Epic','Drama','Thriller','Yoruba','Igbo','Hausa','Actors','Studios']){
+      for(const name of ['Latest','Continue watching','Favourites','History','Popular this week','Most watched','Romance','Comedy','Epic','Drama','Thriller','Yoruba','Igbo','Hausa','Actors']){
         chips.append(button(name,()=>{area=name;filter='';limit=48;render();},name===area?'chip on':'chip'));
       }
       root.append(chips);const activeChip=chips.querySelector('.on');chips.scrollLeft=activeChip.offsetLeft-chips.offsetLeft-16;
@@ -115,8 +115,8 @@
         const year=+(f.release||f.date||'').slice(0,4);
         return (!yr||(year>=yr[0]&&year<=yr[1]))&&[f.title,f.channel,f.group,f.cast,f.tags,'Nollywood','YouTube'].join(' ').toLowerCase().includes(q.toLowerCase());
       });
-      if(area==='Actors'||area==='Studios'){
-        const names=f=>area==='Studios'?[f.channel]:(f.cast||'').split(', ');
+      if(area==='Actors'){
+        const names=f=>(f.cast||'').split(', ');
         const select=node('select');select.setAttribute('aria-label',area);select.add(new Option('All '+area.toLowerCase(),''));
         for(const name of [...new Set(library.flatMap(names))].filter(Boolean).sort())select.add(new Option(name,name));
         select.value=filter;select.onchange=()=>{filter=select.value;limit=48;render();};root.append(select);
@@ -138,7 +138,7 @@
         image.loading='lazy';image.alt='';
         image.src=!hero&&f.poster?(f.poster.startsWith('https://')?f.poster:'https://image.tmdb.org/t/p/w342'+f.poster):thumb(f);
         image.onerror=()=>{image.onerror=null;image.style.opacity='1';image.src=thumb(f);};
-        b.append(image,node('strong',label(f)),node('small','YouTube · '+f.channel));return b;
+        b.append(image,node('strong',label(f)));if(hero)b.append(node('small','YouTube'));return b;
       }
       if(area==='Latest'&&!q&&!yr&&rows.length)root.append(tile(rows.slice(0,24).sort((a,b)=>b.views-a.views)[0],true));
       root.append(node('h2','Nollywood on YouTube · '+rows.length));
