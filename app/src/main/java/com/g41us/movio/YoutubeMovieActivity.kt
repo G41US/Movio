@@ -48,10 +48,15 @@ class YoutubeMovieActivity : ComponentActivity() {
             allowContentAccess = false
         }
         val html = assets.open("nollywood.html").bufferedReader().use { it.readText() }
-        fun loadMovie() = view.loadDataWithBaseURL("https://$packageName/", html.replace("__VIDEO__", videoId), "text/html", "UTF-8", null)
+        fun loadMovie() = view.loadDataWithBaseURL("https://$packageName/", html.replace("__VIDEO__", videoId)
+            .replace("__TITLE__", org.json.JSONObject.quote(intent.getStringExtra("title") ?: "")), "text/html", "UTF-8", null)
         retry = { loadMovie() }
         view.webViewClient = object : WebViewClient() {
             private fun external(url: Uri): Boolean {
+                if (url.scheme == "movio-back") {
+                    finish()
+                    return true
+                }
                 if (url.scheme == "movio-retry") {
                     loadMovie()
                     return true
@@ -81,9 +86,21 @@ class YoutubeMovieActivity : ComponentActivity() {
         val command = when (event.keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
             KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> "toggle"
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> "back"
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "forward"
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "toggle"
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> "ok"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+            KeyEvent.KEYCODE_DPAD_UP -> "up"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+            KeyEvent.KEYCODE_MEDIA_REWIND -> "back"
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "forward"
+            KeyEvent.KEYCODE_BACK -> {
+                // The controls hide first; a second Back leaves.
+                if (event.action == KeyEvent.ACTION_UP) browser?.evaluateJavascript("window.back ? back() : 'leave'") {
+                    if (it != "\"hid\"" && !isFinishing) finish()
+                } ?: finish()
+                return true
+            }
             else -> return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)

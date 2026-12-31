@@ -1258,7 +1258,7 @@ private fun FilmDialog(film: YoutubeFilm, library: List<YoutubeFilm>, choose: (Y
             ).joinToString("  ·  ")
             if (info.isNotEmpty()) androidx.compose.material3.Text(info, color = Soft, style = jakarta())
             PrimaryButton(if (prefs.getInt("pos-" + film.id, 0) > 0) "Resume" else "Play", R.drawable.ic_play_fill, Modifier.fillMaxWidth().tvFirstFocus(film.id)) {
-                context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java).putExtra("video", film.id))
+                context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java).putExtra("video", film.id).putExtra("title", film.label))
             }
             Chip(if (fav) "Remove from favourites" else "Add to favourites", fav) {
                 fav = !fav
