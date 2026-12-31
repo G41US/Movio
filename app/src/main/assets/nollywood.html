@@ -1,18 +1,55 @@
 <!doctype html>
 <html lang="en"><head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{margin:0;background:black;color:white;font:16px sans-serif;text-align:center}
-#player{position:fixed;inset:0;width:100%;height:100%;border:0}
+#player{position:fixed;inset:0;width:100%;height:calc(100% - 54px);border:0}
 main{position:absolute;top:50%;width:100%;transform:translateY(-50%)}
 a,button{display:inline-block;border:none;font:inherit;color:white;background:#262632;padding:12px;margin:6px;border-radius:9px;text-decoration:none}
-.selected{background:#6345c4;outline:2px solid white}
+footer{display:flex;align-items:center;position:fixed;inset:auto 0 0;height:54px;background:#121217;padding:0 12px}
+footer[hidden]{display:none}
+footer button{padding:10px 12px;margin:2px;font-size:14px;min-width:48px}
+#toggle{background:#cf381e;min-width:70px}
+input{flex:1;min-width:30px;accent-color:#ff4d2e;height:42px}
+output{font-size:12px;font-variant-numeric:tabular-nums;margin-left:6px}
+@media(max-width:450px){output{display:none}}
+.selected{background:#cf381e;outline:2px solid white}
 </style></head><body>
-<main id="status">Loading YouTube…</main>
+<main id="status">Loading movie…</main>
 <div id="player"></div>
+<footer hidden id="controls">
+<button onclick="remote('back')" aria-label="Rewind 10 seconds">−10</button>
+<button onclick="remote('toggle')" id="toggle">Play</button>
+<button onclick="remote('forward')" aria-label="Forward 10 seconds">+10</button>
+<input type="range" id="seek" aria-label="Playback position" min="0" max="1" value="0">
+<output id="time"></output></footer>
 <script>
 const id = '__VIDEO__', key = 'film-' + id, panel = document.getElementById('status');
-let player, ready = false, failed = false, choice = 0;
+let player, ready = false, failed = false, dragging = false;
+const el = name => document.getElementById(name), seek = el('seek');
+function clock(t) {
+  const s = Math.max(0, Math.floor(t || 0));
+  return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);
+}
+function draw() {
+  if (!ready) return;
+  const duration = player.getDuration() || 0;
+  seek.disabled = !duration;
+  if (!dragging) {
+    seek.max = duration || 1;
+    seek.value = player.getCurrentTime() || 0;
+  }
+  el('toggle').textContent = player.getPlayerState() === 1 ? 'Pause' : 'Play';
+  el('time').textContent = clock(+seek.value) + ' / ' + clock(duration);
+}
+seek.onpointerdown = () => { dragging = true; };
+seek.onpointercancel = seek.onpointerup = seek.onblur = () => { dragging = false; };
+seek.onchange = () => {
+  dragging = false;
+  if (ready) player.seekTo(+seek.value, true);
+};
+setInterval(draw, 500);
 function movioPosition() {
   if (!ready) return -1;
   const state = player.getPlayerState(), t = Math.floor(player.getCurrentTime());
@@ -39,10 +76,11 @@ function fail(code) {
   failed = true;
   if (player && player.destroy) player.destroy();
   panel.hidden = false;
-  panel.innerHTML = '<p></p><button class="selected" onclick="location.href=\'movio-retry://film\'">Retry</button>' +
-    '<a href="https://www.youtube.com/watch?v=' + id + '">Open YouTube</a>';
+  el('controls').hidden = true;
+  panel.innerHTML = '<p></p><button class="selected">Retry</button>';
+  panel.lastChild.onclick = () => { location.href = 'movio-retry://film'; };
   panel.firstChild.textContent = [101,150].includes(code) ?
-    'This channel only allows playback on YouTube.' : 'YouTube could not play this movie. Check your connection or try another title.';
+    'This movie is unavailable in Movio. Go back to choose another title.' : 'This movie could not load. Check your connection or try another title.';
 }
 setTimeout(() => { if (!ready) fail(0); }, 20000);
 function onYouTubeIframeAPIReady() {
@@ -51,7 +89,7 @@ function onYouTubeIframeAPIReady() {
     videoId:id, width:'100%', height:'100%',
     playerVars:{origin:location.origin,controls:1,playsinline:1,fs:0,autoplay:1,start:saved()},
     events:{
-      onReady: () => { ready = true; panel.hidden = true; },
+      onReady: () => { if (failed) return; ready = true; panel.hidden = true; el('controls').hidden = false; draw(); },
       onError: e => fail(e.data),
       onStateChange: e => { if (e.data === 0 || e.data === 2) save(e.data === 0); }
     }
@@ -59,21 +97,13 @@ function onYouTubeIframeAPIReady() {
 }
 setInterval(() => { if (ready && player.getPlayerState() === 1) save(false); }, 5000);
 function remote(action) {
-  if (failed) {
-    const buttons = panel.querySelectorAll('button,a');
-    if (action === 'toggle') return choice ? 'external' : 'retry';
-    if (action === 'forward' || action === 'back') {
-      choice = action === 'forward' ? 1 : 0;
-      buttons.forEach((b,i) => b.className = i === choice ? 'selected' : '');
-    }
-    return;
-  }
+  if (failed) return action === 'toggle' ? 'retry' : undefined;
   if (!ready) return;
   if (action === 'toggle') action = player.getPlayerState() === 1 ? 'pause' : 'play';
   if (action === 'pause') { save(false); player.pauseVideo(); }
   if (action === 'play') player.playVideo();
   if (action === 'back' || action === 'forward')
-    player.seekTo(Math.max(0, player.getCurrentTime() + (action === 'forward' ? 10 : -10)), true);
+    player.seekTo(Math.min(player.getDuration() || Infinity, Math.max(0, player.getCurrentTime() + (action === 'forward' ? 10 : -10))), true);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) remote('pause'); });
 </script>

@@ -45,8 +45,6 @@
   }
   function details(f, render) {
     const box=node('dialog','','ngDialog'), stage=node('div','','ngStage');
-    const open=node('a','Open on YouTube','chip');
-    open.href='https://www.youtube.com/watch?v='+f.id; open.target='_blank'; open.rel='noopener noreferrer';
     let player, ticker, timeout;
     function save() {
       if (![1,2].includes(player?.getPlayerState?.())) return;
@@ -56,7 +54,7 @@
     function fail() {
       clearTimeout(timeout); clearInterval(ticker);
       player?.destroy(); player=null;
-      stage.replaceChildren(node('p','Playback unavailable here.'),open);
+      stage.replaceChildren(node('p','This movie is unavailable in Movio.'),button('Retry',play,'chip'));
     }
     async function play() {
       stage.replaceChildren(node('p','Loading movie…'));

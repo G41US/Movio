@@ -1253,38 +1253,10 @@ private fun FilmDialog(film: YoutubeFilm, library: List<YoutubeFilm>, choose: (Y
                 film.rating.takeIf { it.isNotBlank() }?.let { "TMDB $it/10" }
             ).joinToString("  ·  ")
             if (info.isNotEmpty()) androidx.compose.material3.Text(info, color = Soft, style = jakarta())
-            val tv = LocalTv.current
-            val smartTube = remember(context, tv, film.id) {
-                if (!tv || !film.id.matches(Regex("[A-Za-z0-9_-]{11}"))) null
-                else listOf("org.smarttube.stable", "app.smarttube.fdroid", "org.smarttube.beta")
-                    .asSequence().map { pkg ->
-                        android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://www.youtube.com/watch?v=" + film.id)).setPackage(pkg)
-                    }.firstOrNull { it.resolveActivity(context.packageManager) != null }
-            }
-            val localLabel = if (prefs.getInt("pos-" + film.id, 0) > 0) "Resume" else "Play"
-            val playHere: () -> Unit = {
-                context.startActivity(android.content.Intent(context, YoutubeMovieActivity::class.java).putExtra("video", film.id))
-            }
-            PrimaryButton(if (smartTube != null) "Open in SmartTube" else localLabel,
+            PrimaryButton(if (prefs.getInt("pos-" + film.id, 0) > 0) "Resume" else "Play",
                 R.drawable.ic_play_fill, Modifier.fillMaxWidth().tvFirstFocus(film.id)) {
-                if (smartTube == null) playHere()
-                else {
-                    // External playback has its own history. Never silently switch players.
-                    val opened = try {
-                        context.startActivity(smartTube)
-                        true
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        false
-                    } catch (_: SecurityException) {
-                        false
-                    }
-                    if (!opened) android.widget.Toast.makeText(context,
-                        "SmartTube could not open. Choose in-app playback below.",
-                        android.widget.Toast.LENGTH_LONG).show()
-                }
+                PlayerActivity.startNollywood(context, film.id)
             }
-            if (smartTube != null) Chip("$localLabel in Movio", false) { playHere() }
             Chip(if (fav) "Remove from favourites" else "Add to favourites", fav) {
                 fav = !fav
                 prefs.edit().putBoolean("fav-" + film.id, fav).apply()

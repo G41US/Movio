@@ -124,6 +124,10 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         /** Sources whose video servers only answer the site's own player: it plays on the page, under Movio's controls. */
         val PAGE_PLAYED = setOf("Prime", "Swift", "VIP")
+        fun startNollywood(context: Context, videoId: String) {
+            context.startActivity(Intent(context, PlayerActivity::class.java).putExtra("nollywoodVideo", videoId))
+        }
+
         /** [party]: a watch party's code (the player follows everyone in it); [host] if you started it. */
         fun start(context: Context, t: Title, season: Int, episode: Int, offline: String? = null, party: String? = null, host: Boolean = false) {
             Store.get(context).watched(t, season, episode)
@@ -240,9 +244,30 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    // Embedded films use a separate WebView without the general source bridge.
+    private var filmPlayer: NollywoodPlayer? = null
+
+    override fun onResume() {
+        super.onResume()
+        filmPlayer?.onResume()
+    }
+
+    override fun onPause() {
+        filmPlayer?.onPause()
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         I18n.init(this)
         super.onCreate(savedInstanceState)
+        intent.getStringExtra("nollywoodVideo")?.let { videoId ->
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            immersive()
+            val player = NollywoodPlayer(this, videoId)
+            filmPlayer = player
+            player.open()
+            return
+        }
         AdBlock.warm(this)
         // Admin page: what's playing (every 4 minutes while it plays).
         lifecycleScope.launch {
@@ -1911,6 +1936,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Media keys work anywhere in the player; the arrows and OK are handled by the controls. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (filmPlayer != null) return filmPlayer?.handleKey(event) == true || super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN && phase == Phase.NATIVE && !sourcesOpen) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { if (active.isPlaying) active.pause() else active.play(); controlsVisible = true; return true }
@@ -2096,6 +2122,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (filmPlayer != null) return
         // TV has no PiP: the small window stayed over the launcher and kept playing.
         if (!tvDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (phase == Phase.NATIVE && exo.isPlaying || phase == Phase.WEB)) {
             try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) } catch (_: Exception) { }
@@ -2104,6 +2131,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (filmPlayer != null) return
         pip = isInPictureInPictureMode
         // Back from the PiP window only one player may keep going: the one on screen. Shortcut: not reproduced on a device yet.
         if (!isInPictureInPictureMode) { if (phase == Phase.WEB) exo.pause() else pagePlayer?.pause() }
@@ -2112,6 +2140,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); party?.wake() }
 
     override fun onStop() {
+        if (filmPlayer != null) { super.onStop(); return }
         cancelStandby()
         super.onStop()
         savePosition()
@@ -2121,6 +2150,12 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (filmPlayer != null) {
+            filmPlayer?.release()
+            streamExecutor.shutdown()
+            super.onDestroy()
+            return
+        }
         cancelStandby()
         if (isFinishing) { savePosition(); runSmart(); Ping.stopped(this) }
         party?.close(); party = null
